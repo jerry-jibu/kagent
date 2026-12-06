@@ -14,6 +14,7 @@ import {
 import { useEapInstances, useKagentDiscovery } from "../api/hooks";
 import type { AgentSummary, InstanceView } from "../api/types";
 import { resolveHermesUrl, resolveWebIdeUrl } from "../config";
+import { PortalRoleSwitch } from "../components/PortalRoleSwitch";
 import { EAP_PATHS } from "../paths";
 import { usePortalContext } from "../portalContext";
 
@@ -88,13 +89,16 @@ export function MyAgentsPage() {
       title="My Agents"
       description="Open your 24/7 personal Hermes assistant or launch cloud coding conversations backed by kagent harnesses."
       actions={
-        <Button
-          icon={<Terminal size={14} />}
-          onClick={() => navigate(EAP_PATHS.connectLocal)}
-          data-testid="eap-go-connect-local"
-        >
-          Connect Local CLI &amp; IDE
-        </Button>
+        <Space size={8} wrap>
+          <PortalRoleSwitch />
+          <Button
+            icon={<Terminal size={14} />}
+            onClick={() => navigate(EAP_PATHS.connectLocal)}
+            data-testid="eap-go-connect-local"
+          >
+            Connect Local CLI &amp; IDE
+          </Button>
+        </Space>
       }
     >
       <div

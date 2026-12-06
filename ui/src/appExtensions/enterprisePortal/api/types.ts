@@ -193,3 +193,63 @@ export interface UpdateLifecyclePayload {
   lifecycle_policy: LifecyclePolicy;
   idle_timeout_seconds?: number | null;
 }
+
+export interface RestartInstanceResponse {
+  status: string;
+  instance_id: string;
+  runtime_type: string;
+}
+
+export interface Workspace {
+  id: string;
+  tenant_id: string;
+  owner_principal_id: string;
+  name: string;
+  storage_backend: string;
+  storage_uri?: string;
+  default_branch: string;
+  head_revision?: string;
+  status: string;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateWorkspacePayload {
+  name: string;
+  storage_backend?: string;
+  storage_uri?: string;
+  default_branch?: string;
+  head_revision?: string;
+}
+
+export interface BindWorkspacePayload {
+  runtime_instance_id?: string | null;
+  execution_id?: string | null;
+  branch?: string;
+  revision?: string;
+  access_mode: "ro" | "rw" | "cow";
+  consistency: "strong" | "snapshot" | "eventual";
+  mount_path: string;
+}
+
+export interface UsageIngestPayload {
+  runtime_instance_id?: string | null;
+  session_id?: string | null;
+  execution_id?: string | null;
+  runtime_type?: string;
+  kind?: string;
+  model?: string;
+  provider?: string;
+  input_tokens: number;
+  output_tokens: number;
+  cost_micro_usd: number;
+  status?: ExecutionStatus;
+}
+
+export interface UsageIngestResponse {
+  execution: ExecutionRecord;
+  quota: QuotaSummary;
+  model?: string;
+  provider?: string;
+}

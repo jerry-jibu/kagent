@@ -2,6 +2,8 @@ import { resolveEapApiUrl } from "../config";
 import type {
   AgentFSHealth,
   AuditRecord,
+  BindWorkspacePayload,
+  CreateWorkspacePayload,
   EnsureInstancePayload,
   ExecutionRecord,
   InstanceView,
@@ -9,7 +11,12 @@ import type {
   OverviewResponse,
   QuotaLedgerEntry,
   QuotaSummary,
+  RestartInstanceResponse,
   UpdateLifecyclePayload,
+  UsageIngestPayload,
+  UsageIngestResponse,
+  Workspace,
+  WorkspaceBinding,
 } from "./types";
 
 /**
@@ -140,13 +147,15 @@ export async function ensureInstance(
   return normalizeInstance(data);
 }
 
-export async function restartInstance(id: string, baseUrl?: string): Promise<InstanceView> {
-  const data = await requestJson<InstanceView>(
+export async function restartInstance(
+  id: string,
+  baseUrl?: string,
+): Promise<RestartInstanceResponse> {
+  return requestJson<RestartInstanceResponse>(
     `/eap/api/v1/instances/${encodeURIComponent(id)}/restart`,
     { method: "POST" },
     baseUrl,
   );
-  return normalizeInstance(data);
 }
 
 export async function wakeInstance(id: string, baseUrl?: string): Promise<InstanceView> {
@@ -188,12 +197,79 @@ export async function fetchAgentFSHealth(baseUrl?: string): Promise<AgentFSHealt
   return requestJson<AgentFSHealth>("/eap/api/v1/workspaces/backend-health", {}, baseUrl);
 }
 
+export async function fetchWorkspaces(baseUrl?: string): Promise<Workspace[]> {
+  const data = await requestJson<Workspace[] | null>("/eap/api/v1/workspaces", {}, baseUrl);
+  return asArray<Workspace>(data);
+}
+
+export async function createWorkspace(
+  payload: CreateWorkspacePayload,
+  baseUrl?: string,
+): Promise<Workspace> {
+  return requestJson<Workspace>(
+    "/eap/api/v1/workspaces",
+    { method: "POST", body: JSON.stringify(payload) },
+    baseUrl,
+  );
+}
+
+export async function fetchWorkspaceBindings(
+  workspaceId: string,
+  baseUrl?: string,
+): Promise<WorkspaceBinding[]> {
+  const data = await requestJson<WorkspaceBinding[] | null>(
+    `/eap/api/v1/workspaces/${encodeURIComponent(workspaceId)}/bindings`,
+    {},
+    baseUrl,
+  );
+  return asArray<WorkspaceBinding>(data);
+}
+
+export async function bindWorkspace(
+  workspaceId: string,
+  payload: BindWorkspacePayload,
+  baseUrl?: string,
+): Promise<WorkspaceBinding> {
+  const mountErr = validateMountPathADR015(payload.mount_path);
+  if (mountErr) {
+    throw new EapApiError(400, "invalid_mount_path", mountErr);
+  }
+  return requestJson<WorkspaceBinding>(
+    `/eap/api/v1/workspaces/${encodeURIComponent(workspaceId)}/bindings`,
+    { method: "POST", body: JSON.stringify(payload) },
+    baseUrl,
+  );
+}
+
+export async function detachWorkspaceBinding(
+  workspaceId: string,
+  bindingId: string,
+  baseUrl?: string,
+): Promise<{ status: string; binding_id: string }> {
+  return requestJson<{ status: string; binding_id: string }>(
+    `/eap/api/v1/workspaces/${encodeURIComponent(workspaceId)}/bindings/${encodeURIComponent(bindingId)}`,
+    { method: "DELETE" },
+    baseUrl,
+  );
+}
+
 export async function fetchExecutions(baseUrl?: string): Promise<ExecutionRecord[]> {
   const data = await requestJson<ExecutionRecord[] | null>("/eap/api/v1/executions", {}, baseUrl);
   return asArray<ExecutionRecord>(data).map((item) => ({
     ...item,
     artifact_refs: asArray(item.artifact_refs),
   }));
+}
+
+export async function ingestUsage(
+  payload: UsageIngestPayload,
+  baseUrl?: string,
+): Promise<UsageIngestResponse> {
+  return requestJson<UsageIngestResponse>(
+    "/eap/api/v1/usage/ingest",
+    { method: "POST", body: JSON.stringify(payload) },
+    baseUrl,
+  );
 }
 
 export async function fetchAuditEvents(
@@ -214,13 +290,17 @@ export async function fetchAuditEvents(
 export async function fetchQuotaLedger(
   baseUrl?: string,
 ): Promise<{ quota: QuotaSummary; entries: QuotaLedgerEntry[] }> {
-  const data = await requestJson<{ quota: QuotaSummary; entries?: QuotaLedgerEntry[] | null }>(
-    "/eap/api/v1/quotas/ledger",
-    {},
-    baseUrl,
-  );
+  const data = await requestJson<{
+    summary?: QuotaSummary;
+    quota?: QuotaSummary;
+    entries?: QuotaLedgerEntry[] | null;
+  }>("/eap/api/v1/quotas/ledger", {}, baseUrl);
+  const quota = data.summary ?? data.quota;
+  if (!quota) {
+    throw new EapApiError(500, "invalid_response", "Quota ledger response missing summary");
+  }
   return {
-    quota: data.quota,
+    quota,
     entries: asArray<QuotaLedgerEntry>(data.entries),
   };
 }

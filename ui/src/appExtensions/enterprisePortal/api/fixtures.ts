@@ -1,8 +1,14 @@
 import type {
+  AgentFSHealth,
+  AuditRecord,
   ExecutionRecord,
   InstanceView,
   KagentDiscoveryResponse,
   OverviewResponse,
+  QuotaLedgerEntry,
+  QuotaSummary,
+  Workspace,
+  WorkspaceBinding,
 } from "./types";
 
 /**
@@ -177,3 +183,89 @@ export const MOCK_EXECUTIONS: ExecutionRecord[] = [
     updated_at: "2026-12-06T11:41:33Z",
   },
 ];
+
+export const MOCK_AGENTFS_HEALTH: AgentFSHealth = {
+  backend: "agentfs",
+  endpoint: "http://agentfs.kagent.svc:9765",
+  reachable: true,
+  status_code: 200,
+  latency_ms: 4,
+};
+
+export const MOCK_WORKSPACES: Workspace[] = [
+  {
+    id: "8b90ce2d-1988-4012-b0de-5b787cf4a110",
+    tenant_id: "default",
+    owner_principal_id: "dev-user",
+    name: "payment-service-refactor",
+    storage_backend: "agentfs",
+    storage_uri: "agentfs://default/payment-service-refactor",
+    default_branch: "main",
+    head_revision: "rev-0008",
+    status: "ACTIVE",
+    created_at: "2026-12-06T09:15:00Z",
+    updated_at: "2026-12-06T12:15:00Z",
+  },
+];
+
+export const MOCK_WORKSPACE_BINDINGS: WorkspaceBinding[] = [
+  {
+    id: "e5e07f80-d7e0-45aa-9567-2c64b0cd58fe",
+    tenant_id: "default",
+    workspace_id: "8b90ce2d-1988-4012-b0de-5b787cf4a110",
+    runtime_instance_id: "670ca0bc-f520-4cfc-8de5-2c7025ac67fb",
+    branch: "main",
+    revision: "rev-0008",
+    access_mode: "rw",
+    consistency: "strong",
+    mount_path: "/workspace/payment-service",
+    lifecycle: "attached",
+    created_at: "2026-12-06T09:20:00Z",
+    updated_at: "2026-12-06T09:20:00Z",
+  },
+];
+
+export const MOCK_AUDIT: AuditRecord[] = [
+  {
+    id: "40a1d06d-40fe-423b-b3d8-308f891b99a1",
+    tenant_id: "default",
+    principal_id: "dev-user",
+    event_type: "ALWAYS_ON_AUTO_HEAL",
+    resource_id: "670ca0bc-f520-4cfc-8de5-2c7025ac67fb",
+    details: { runtime_type: "hermes", actor_name: "hermes-default-dev-user-670ca0bc" },
+    created_at: "2026-12-06T12:05:00Z",
+  },
+  {
+    id: "74285ea1-8a9a-4bf0-b6d4-c3123be9a0d2",
+    tenant_id: "default",
+    principal_id: "dev-user",
+    event_type: "INSTANCE_CREATED",
+    resource_id: "670ca0bc-f520-4cfc-8de5-2c7025ac67fb",
+    details: { runtime_type: "hermes", lifecycle_policy: "always_on" },
+    created_at: "2026-12-06T10:00:00Z",
+  },
+];
+
+export const MOCK_QUOTA_LEDGER: { quota: QuotaSummary; entries: QuotaLedgerEntry[] } = {
+  quota: MOCK_OVERVIEW.quota,
+  entries: [
+    {
+      id: "1c738f1a-5377-4d76-a888-58fe39c59d45",
+      tenant_id: "default",
+      principal_id: "dev-user",
+      resource_type: "input_tokens",
+      delta: 12500,
+      reference_id: "991c6e6c-34b8-4aec-a27e-3bc61f28d135",
+      recorded_at: "2026-12-06T12:16:49Z",
+    },
+    {
+      id: "e02bb594-5fd9-473f-9d9c-07fb203a4aa9",
+      tenant_id: "default",
+      principal_id: "dev-user",
+      resource_type: "always_on_instances",
+      delta: 1,
+      reference_id: "670ca0bc-f520-4cfc-8de5-2c7025ac67fb",
+      recorded_at: "2026-12-06T10:00:00Z",
+    },
+  ],
+};
