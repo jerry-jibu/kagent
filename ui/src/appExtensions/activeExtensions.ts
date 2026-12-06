@@ -1,4 +1,5 @@
 import type { AppExtensionConfig } from "./types";
+import { enterprisePortalExtension } from "./enterprisePortal/enterprisePortalExtension";
 import { exampleAppExtension } from "./example/exampleExtension";
 
 /**
@@ -23,5 +24,6 @@ import { exampleAppExtension } from "./example/exampleExtension";
  * the same reason installing one is an edit here rather than a setting.
  */
 export const activeAppExtensions: readonly AppExtensionConfig[] = [
+  enterprisePortalExtension,
   ...(import.meta.env.KAGENT_UI_VITE_EXAMPLE_EXTENSION === "true" ? [exampleAppExtension] : []),
 ];

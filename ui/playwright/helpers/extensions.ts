@@ -51,8 +51,16 @@ export async function navOrder(page: Page): Promise<string[]> {
   );
 }
 
-/** The nav entries the application itself ships, in the order it declares them. */
+/**
+ * The sidebar entries a default build ships, in DOM order.
+ *
+ * `nav-eap-*` entries are contributed at orders 50/60/70 by the default
+ * installed `enterprise-agent-platform` extension.
+ */
 export const CORE_NAV_ORDER = [
+  "nav-eap-my-agents",
+  "nav-eap-connect-local",
+  "nav-eap-my-activity",
   "nav-dashboard",
   "nav-agents",
   "nav-scheduledRuns",
