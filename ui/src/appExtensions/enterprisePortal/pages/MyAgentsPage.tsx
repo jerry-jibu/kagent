@@ -13,7 +13,7 @@ import {
 } from "../api/client";
 import { useEapInstances, useKagentDiscovery } from "../api/hooks";
 import type { AgentSummary, InstanceView } from "../api/types";
-import { resolveHermesUrl } from "../config";
+import { resolveHermesUrl, resolveWebIdeUrl } from "../config";
 import { EAP_PATHS } from "../paths";
 import { usePortalContext } from "../portalContext";
 
@@ -33,7 +33,7 @@ function localCliTargetForHarness(harness: string): string {
 export function MyAgentsPage() {
   const theme = useTheme();
   const navigate = useNavigate();
-  const { config } = usePortalContext();
+  const { config, webIdeEnabled } = usePortalContext();
   const instancesQuery = useEapInstances();
   const discoveryQuery = useKagentDiscovery();
 
@@ -326,6 +326,18 @@ export function MyAgentsPage() {
                       >
                         Use in Local CLI
                       </Button>
+                      {webIdeEnabled ? (
+                        <Button
+                          size="small"
+                          icon={<ExternalLink size={13} />}
+                          href={resolveWebIdeUrl(agent.name, config.webIdeUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid={`eap-open-web-ide-${agent.name}`}
+                        >
+                          Open Web IDE
+                        </Button>
+                      ) : null}
                     </Space>
                   </Card>
                 );

@@ -12,7 +12,12 @@ import { reservedRoutePaths } from "@/router/router";
 import * as copyModule from "@/components/common/copyText";
 import { asArray, validateMountPathADR015 } from "./api/client";
 import { MOCK_INSTANCES, MOCK_KAGENT_DISCOVERY } from "./api/fixtures";
-import { resolveEapApiUrl, resolveHermesUrl } from "./config";
+import {
+  getPortalConfig,
+  resolveEapApiUrl,
+  resolveHermesUrl,
+  resolveWebIdeUrl,
+} from "./config";
 import { enterprisePortalExtension } from "./enterprisePortalExtension";
 import { ConnectLocalCliPage } from "./pages/ConnectLocalCliPage";
 import { MyAgentsPage } from "./pages/MyAgentsPage";
@@ -87,9 +92,14 @@ describe("enterprisePortalExtension", () => {
     );
     expect(resolveHermesUrl("/", "/hermes/")).toBe("/hermes/");
     expect(resolveHermesUrl("desktop", "/hermes")).toBe("/hermes/desktop");
+    expect(resolveWebIdeUrl(undefined, "/ide/")).toBe("/ide/");
+    expect(resolveWebIdeUrl("claude-deepseek", "/ide")).toBe("/ide/?agent=claude-deepseek");
   });
 
   it("renders proxied Hermes launch link and links kagent agents directly to Web Chat", async () => {
+    expect(getPortalConfig().enableWorkspaces).toBe(false);
+    expect(getPortalConfig().enableWebIde).toBe(false);
+
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes("/eap/api/v1/instances")) {
@@ -109,9 +119,33 @@ describe("enterprisePortalExtension", () => {
     const claudeChatBtn = await screen.findByTestId("eap-open-chat-claude-deepseek");
     const claudeAnchor = claudeChatBtn.closest("a");
     expect(claudeAnchor).toHaveAttribute("href", "/agents/kagent/claude-deepseek/new");
+    expect(screen.queryByTestId("eap-open-web-ide-claude-deepseek")).not.toBeInTheDocument();
 
     const dshChatBtn = await screen.findByTestId("eap-open-chat-dsh-agent");
     expect(dshChatBtn.closest("a")).toHaveAttribute("href", "/agents/kagent/dsh-agent/new");
+  });
+
+  it("renders opt-in Web IDE launch link only when KAGENT_UI_EXTENSION_ENABLE_WEB_IDE=true", async () => {
+    window.environmentVariables = {
+      KAGENT_UI_EXTENSION_ENABLE_WEB_IDE: "true",
+      KAGENT_UI_EXTENSION_WEB_IDE_URL: "/ide/",
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/eap/api/v1/instances")) {
+        return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
+      }
+      if (url.includes("/eap/api/v1/runtimes/kagent/agents")) {
+        return new Response(JSON.stringify(MOCK_KAGENT_DISCOVERY), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    renderWithPortal(EAP_PATHS.myAgents);
+
+    const webIdeLink = await screen.findByTestId("eap-open-web-ide-claude-deepseek");
+    expect(webIdeLink).toHaveAttribute("href", "/ide/?agent=claude-deepseek");
+    expect(webIdeLink).toHaveAttribute("target", "_blank");
   });
 
   it("shows explicit error banner without falling back to fixtures when BFF fails", async () => {

@@ -16,6 +16,7 @@ export function EnterprisePortalProvider({ children }: { children: ReactNode }) 
       roleView,
       setRoleView,
       workspacesEnabled: config.enableWorkspaces,
+      webIdeEnabled: config.enableWebIde,
       user,
     }),
     [config, roleView, user],

@@ -13,6 +13,10 @@ export interface PortalConfig {
   readonly gatewayUrl: string;
   /** Decoupled feature flag gating AgentFS Workspaces (default false for P0 focus). */
   readonly enableWorkspaces: boolean;
+  /** P1 opt-in switch for per-user Web IDE (code-server) launch action (default false). */
+  readonly enableWebIde: boolean;
+  /** Same-origin reverse proxy prefix for opt-in code-server Web IDE (default `/ide/`). */
+  readonly webIdeUrl: string;
   /** Optional Superagent orchestrator event feed base URL (unused until T6.3). */
   readonly superagentUrl: string;
   /** Portal title rendered in browser chrome. */
@@ -29,9 +33,11 @@ export function getPortalConfig(): PortalConfig {
       "KAGENT_UI_EXTENSION_GATEWAY_URL",
       "https://gateway.company.internal",
     ).replace(/\/+$/, ""),
-    enableWorkspaces: readEnv("KAGENT_UI_EXTENSION_ENABLE_WORKSPACES", "false")
-      .toLowerCase()
-      .includes("true"),
+    enableWorkspaces:
+      readEnv("KAGENT_UI_EXTENSION_ENABLE_WORKSPACES", "false").trim().toLowerCase() === "true",
+    enableWebIde:
+      readEnv("KAGENT_UI_EXTENSION_ENABLE_WEB_IDE", "false").trim().toLowerCase() === "true",
+    webIdeUrl: readEnv("KAGENT_UI_EXTENSION_WEB_IDE_URL", "/ide/"),
     superagentUrl: readEnv("KAGENT_UI_EXTENSION_SUPERAGENT_URL", "").replace(/\/+$/, ""),
     brandName: readEnv("KAGENT_UI_EXTENSION_EAP_BRAND_NAME", "Enterprise AI Workspace"),
     mockMode: envFlag("ENABLE_MOCK_UI"),
@@ -61,6 +67,23 @@ export function resolveHermesUrl(
   const withTrailingSlash = trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
   const cleanSubpath = subpath.replace(/^\/+/, "");
   const combined = `${withTrailingSlash}${cleanSubpath}`;
+  return combined.startsWith("/") && !combined.startsWith("//")
+    ? withBasePath(combined)
+    : combined;
+}
+
+/**
+ * Resolves a per-user Web IDE (`code-server`) URL from `KAGENT_UI_EXTENSION_WEB_IDE_URL`.
+ */
+export function resolveWebIdeUrl(
+  agentName?: string,
+  ideBase = getPortalConfig().webIdeUrl,
+): string {
+  const trimmed = ideBase.trim() || "/ide/";
+  const withTrailingSlash = trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
+  const cleanAgent = agentName?.trim();
+  const suffix = cleanAgent ? `?agent=${encodeURIComponent(cleanAgent)}` : "";
+  const combined = `${withTrailingSlash}${suffix}`;
   return combined.startsWith("/") && !combined.startsWith("//")
     ? withBasePath(combined)
     : combined;

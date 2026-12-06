@@ -10,6 +10,7 @@ export interface PortalContextValue {
   readonly roleView: PortalRoleView;
   readonly setRoleView: (next: PortalRoleView) => void;
   readonly workspacesEnabled: boolean;
+  readonly webIdeEnabled: boolean;
   readonly user: AuthUser | null;
 }
 
@@ -20,6 +21,7 @@ export const PortalContext = createContext<PortalContextValue>({
   roleView: "end-user",
   setRoleView: () => {},
   workspacesEnabled: DEFAULT_CONFIG.enableWorkspaces,
+  webIdeEnabled: DEFAULT_CONFIG.enableWebIde,
   user: null,
 });
 
