@@ -47,6 +47,7 @@ describe("enterprisePortalExtension", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     delete window.environmentVariables;
+    window.sessionStorage.clear();
   });
 
   it("validates cleanly against kagent core routes without collisions", () => {
