@@ -1,0 +1,226 @@
+import { resolveEapApiUrl } from "../config";
+import type {
+  AgentFSHealth,
+  AuditRecord,
+  EnsureInstancePayload,
+  ExecutionRecord,
+  InstanceView,
+  KagentDiscoveryResponse,
+  OverviewResponse,
+  QuotaLedgerEntry,
+  QuotaSummary,
+  UpdateLifecyclePayload,
+} from "./types";
+
+/**
+ * Go's encoding/json serializes nil slices as `null`.
+ * Always normalize every API slice before iterating or storing state.
+ */
+export function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+/**
+ * Enforces ADR-015 client-side guard preventing Workspace mounts inside Hermes User Home (`/data`).
+ */
+export function validateMountPathADR015(mountPath: string): string | null {
+  const trimmed = mountPath.trim();
+  if (trimmed === "") return "mount_path is required.";
+  if (!trimmed.startsWith("/")) {
+    return "mount_path must be an absolute path (for example /workspace/project).";
+  }
+  if (trimmed === "/" || trimmed.includes("\\")) {
+    return "mount_path cannot be root '/' or contain backslashes.";
+  }
+  if (trimmed.split("/").includes("..")) {
+    return "mount_path cannot contain '..' path traversal segments.";
+  }
+  if (trimmed === "/data" || trimmed.startsWith("/data/")) {
+    return "ADR-015 prohibits mounting a Workspace inside User Home '/data'. Use /workspace instead.";
+  }
+  return null;
+}
+
+export class EapApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "EapApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+interface RawErrorBody {
+  error?: string;
+  message?: string;
+}
+
+async function requestJson<T>(
+  apiPath: string,
+  init: RequestInit = {},
+  baseUrl?: string,
+): Promise<T> {
+  const url = resolveEapApiUrl(apiPath, baseUrl);
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      credentials: "same-origin",
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "Network error";
+    throw new EapApiError(0, "network_error", detail);
+  }
+
+  if (!response.ok) {
+    let code = `http_${response.status}`;
+    let message = response.statusText || `HTTP ${response.status}`;
+    try {
+      const payload = (await response.json()) as RawErrorBody;
+      if (payload.error) code = payload.error;
+      if (payload.message) message = payload.message;
+    } catch {
+      // Non-JSON upstream errors (for example nginx 502 HTML) preserve status text.
+    }
+    throw new EapApiError(response.status, code, message);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
+function normalizeInstance(raw: InstanceView): InstanceView {
+  return {
+    ...raw,
+    bindings: asArray(raw.bindings),
+  };
+}
+
+export async function fetchOverview(baseUrl?: string): Promise<OverviewResponse> {
+  const data = await requestJson<OverviewResponse>("/eap/api/v1/overview", {}, baseUrl);
+  return {
+    ...data,
+    capabilities: asArray(data.capabilities),
+  };
+}
+
+export async function fetchInstances(
+  runtimeType?: string,
+  baseUrl?: string,
+): Promise<InstanceView[]> {
+  const query = runtimeType ? `?runtime_type=${encodeURIComponent(runtimeType)}` : "";
+  const data = await requestJson<InstanceView[] | null>(
+    `/eap/api/v1/instances${query}`,
+    {},
+    baseUrl,
+  );
+  return asArray<InstanceView>(data).map(normalizeInstance);
+}
+
+export async function ensureInstance(
+  payload: EnsureInstancePayload,
+  baseUrl?: string,
+): Promise<InstanceView> {
+  const data = await requestJson<InstanceView>(
+    "/eap/api/v1/instances",
+    { method: "POST", body: JSON.stringify(payload) },
+    baseUrl,
+  );
+  return normalizeInstance(data);
+}
+
+export async function restartInstance(id: string, baseUrl?: string): Promise<InstanceView> {
+  const data = await requestJson<InstanceView>(
+    `/eap/api/v1/instances/${encodeURIComponent(id)}/restart`,
+    { method: "POST" },
+    baseUrl,
+  );
+  return normalizeInstance(data);
+}
+
+export async function wakeInstance(id: string, baseUrl?: string): Promise<InstanceView> {
+  const data = await requestJson<InstanceView>(
+    `/eap/api/v1/instances/${encodeURIComponent(id)}/wake`,
+    { method: "POST" },
+    baseUrl,
+  );
+  return normalizeInstance(data);
+}
+
+export async function updateInstanceLifecycle(
+  id: string,
+  payload: UpdateLifecyclePayload,
+  baseUrl?: string,
+): Promise<InstanceView> {
+  const data = await requestJson<InstanceView>(
+    `/eap/api/v1/instances/${encodeURIComponent(id)}/lifecycle`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+    baseUrl,
+  );
+  return normalizeInstance(data);
+}
+
+export async function fetchKagentDiscovery(baseUrl?: string): Promise<KagentDiscoveryResponse> {
+  const data = await requestJson<KagentDiscoveryResponse>(
+    "/eap/api/v1/runtimes/kagent/agents",
+    {},
+    baseUrl,
+  );
+  return {
+    ...data,
+    harnesses: asArray(data.harnesses),
+    agents: asArray(data.agents),
+  };
+}
+
+export async function fetchAgentFSHealth(baseUrl?: string): Promise<AgentFSHealth> {
+  return requestJson<AgentFSHealth>("/eap/api/v1/workspaces/backend-health", {}, baseUrl);
+}
+
+export async function fetchExecutions(baseUrl?: string): Promise<ExecutionRecord[]> {
+  const data = await requestJson<ExecutionRecord[] | null>("/eap/api/v1/executions", {}, baseUrl);
+  return asArray<ExecutionRecord>(data).map((item) => ({
+    ...item,
+    artifact_refs: asArray(item.artifact_refs),
+  }));
+}
+
+export async function fetchAuditEvents(
+  eventType = "",
+  limit = 50,
+  baseUrl?: string,
+): Promise<AuditRecord[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (eventType) params.set("event_type", eventType);
+  const data = await requestJson<{ entries?: AuditRecord[] | null }>(
+    `/eap/api/v1/audit?${params.toString()}`,
+    {},
+    baseUrl,
+  );
+  return asArray<AuditRecord>(data.entries);
+}
+
+export async function fetchQuotaLedger(
+  baseUrl?: string,
+): Promise<{ quota: QuotaSummary; entries: QuotaLedgerEntry[] }> {
+  const data = await requestJson<{ quota: QuotaSummary; entries?: QuotaLedgerEntry[] | null }>(
+    "/eap/api/v1/quotas/ledger",
+    {},
+    baseUrl,
+  );
+  return {
+    quota: data.quota,
+    entries: asArray<QuotaLedgerEntry>(data.entries),
+  };
+}
