@@ -37,11 +37,11 @@ const { Text } = Typography;
 
 export function WorkspacesPage() {
   const theme = useTheme();
-  const { workspacesEnabled } = usePortalContext();
+  const { workspacesEnabled, listScope } = usePortalContext();
 
   const healthQuery = useEapAgentFSHealth(workspacesEnabled);
-  const workspacesQuery = useEapWorkspaces(workspacesEnabled);
-  const instancesQuery = useEapInstances(undefined, workspacesEnabled);
+  const workspacesQuery = useEapWorkspaces(workspacesEnabled, listScope);
+  const instancesQuery = useEapInstances(undefined, workspacesEnabled, listScope);
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
   const effectiveWorkspaceId =

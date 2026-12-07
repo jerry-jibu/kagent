@@ -29,6 +29,7 @@ import {
 } from "../api/hooks";
 import type { AuditRecord, ExecutionRecord, QuotaLedgerEntry } from "../api/types";
 import { PortalRoleSwitch } from "../components/PortalRoleSwitch";
+import { usePortalContext } from "../portalContext";
 
 const { Text } = Typography;
 
@@ -45,13 +46,14 @@ function formatCostUsd(microUsd: number): string {
 
 export function ExecutionsPage() {
   const theme = useTheme();
+  const { listScope } = usePortalContext();
   const [auditFilterDraft, setAuditFilterDraft] = useState("");
   const [auditEventFilter, setAuditEventFilter] = useState("");
 
-  const executionsQuery = useEapExecutions();
+  const executionsQuery = useEapExecutions(true, listScope);
   const ledgerQuery = useEapQuotaLedger();
   const auditQuery = useEapAudit(auditEventFilter, 50);
-  const instancesQuery = useEapInstances();
+  const instancesQuery = useEapInstances(undefined, true, listScope);
 
   const [usageOpen, setUsageOpen] = useState(false);
   const [usageRuntime, setUsageRuntime] = useState("claude");

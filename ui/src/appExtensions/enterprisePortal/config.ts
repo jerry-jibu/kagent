@@ -1,5 +1,12 @@
 import { readEnv } from "@/appExtensions";
-import { envFlag, withBasePath } from "@/env";
+import { envFlag, envIsSet, withBasePath } from "@/env";
+
+function resolvePortalMockMode(): boolean {
+  if (envIsSet("ENABLE_MOCK_UI")) {
+    return envFlag("ENABLE_MOCK_UI");
+  }
+  return import.meta.env.KAGENT_UI_VITE_API_MODE === "mock";
+}
 
 export interface PortalConfig {
   /**
@@ -23,7 +30,10 @@ export interface PortalConfig {
   readonly superagentUrl: string;
   /** Portal title rendered in browser chrome. */
   readonly brandName: string;
-  /** Only true when `ENABLE_MOCK_UI=true`; errors never fall back to fixtures silently. */
+  /**
+   * True when `ENABLE_MOCK_UI=true`, or when `ENABLE_MOCK_UI` is unset in a
+   * `KAGENT_UI_VITE_API_MODE=mock` build; errors never fall back to fixtures silently.
+   */
   readonly mockMode: boolean;
 }
 
@@ -43,7 +53,7 @@ export function getPortalConfig(): PortalConfig {
     webIdeUrl: readEnv("KAGENT_UI_EXTENSION_WEB_IDE_URL", "/ide/"),
     superagentUrl: readEnv("KAGENT_UI_EXTENSION_SUPERAGENT_URL", "").replace(/\/+$/, ""),
     brandName: readEnv("KAGENT_UI_EXTENSION_EAP_BRAND_NAME", "Enterprise AI Workspace"),
-    mockMode: envFlag("ENABLE_MOCK_UI"),
+    mockMode: resolvePortalMockMode(),
   };
 }
 

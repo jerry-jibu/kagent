@@ -29,6 +29,7 @@ import {
 import { useEapInstances } from "../api/hooks";
 import type { InstanceView, LifecyclePolicy } from "../api/types";
 import { PortalRoleSwitch } from "../components/PortalRoleSwitch";
+import { usePortalContext } from "../portalContext";
 
 const { Text } = Typography;
 
@@ -67,8 +68,13 @@ function renderPolicyOptions(runtimeType: string) {
 
 export function InstancesPage() {
   const theme = useTheme();
+  const { listScope } = usePortalContext();
   const [runtimeFilter, setRuntimeFilter] = useState<string>("ALL");
-  const instancesQuery = useEapInstances(runtimeFilter === "ALL" ? undefined : runtimeFilter);
+  const instancesQuery = useEapInstances(
+    runtimeFilter === "ALL" ? undefined : runtimeFilter,
+    true,
+    listScope,
+  );
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);

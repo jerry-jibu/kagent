@@ -12,8 +12,8 @@ import type {
 } from "./types";
 
 /**
- * Explicit in-memory fixtures, used ONLY when `ENABLE_MOCK_UI=true`.
- * Live mode (`ENABLE_MOCK_UI=false`) never falls back to these on HTTP failure.
+ * Explicit in-memory fixtures, used ONLY when mock mode is enabled.
+ * Live mode never falls back to these on HTTP failure.
  */
 export const MOCK_OVERVIEW: OverviewResponse = {
   tenant_id: "default",

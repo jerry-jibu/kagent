@@ -1,4 +1,6 @@
-import { resolveEapApiUrl } from "../config";
+import { startReauthentication } from "@/auth/reauthenticate";
+import { getPortalConfig, resolveEapApiUrl } from "../config";
+import { isLoginRoute } from "../paths";
 import type {
   AgentFSHealth,
   AuditRecord,
@@ -9,6 +11,8 @@ import type {
   InstanceView,
   KagentDiscoveryResponse,
   OverviewResponse,
+  PortalMeResponse,
+  PortalScope,
   QuotaLedgerEntry,
   QuotaSummary,
   RestartInstanceResponse,
@@ -65,6 +69,21 @@ interface RawErrorBody {
   message?: string;
 }
 
+function buildApiPath(
+  path: string,
+  query?: Record<string, string | undefined>,
+): string {
+  if (!query) return path;
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== "") {
+      params.set(key, value);
+    }
+  }
+  const encoded = params.toString();
+  return encoded ? `${path}?${encoded}` : path;
+}
+
 async function requestJson<T>(
   apiPath: string,
   init: RequestInit = {},
@@ -98,6 +117,9 @@ async function requestJson<T>(
     } catch {
       // Non-JSON upstream errors (for example nginx 502 HTML) preserve status text.
     }
+    if (response.status === 401 && !getPortalConfig().mockMode && !isLoginRoute()) {
+      startReauthentication();
+    }
     throw new EapApiError(response.status, code, message);
   }
 
@@ -114,8 +136,25 @@ function normalizeInstance(raw: InstanceView): InstanceView {
   };
 }
 
-export async function fetchOverview(baseUrl?: string): Promise<OverviewResponse> {
-  const data = await requestJson<OverviewResponse>("/eap/api/v1/overview", {}, baseUrl);
+export async function fetchPortalMe(baseUrl?: string): Promise<PortalMeResponse> {
+  const raw = await requestJson<unknown>("/eap/api/v1/me", {}, baseUrl);
+  const data = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return {
+    tenant_id: typeof data.tenant_id === "string" ? data.tenant_id : "",
+    principal_id: typeof data.principal_id === "string" ? data.principal_id : "",
+    is_admin: data.is_admin === true,
+  };
+}
+
+export async function fetchOverview(
+  baseUrl?: string,
+  scope?: PortalScope,
+): Promise<OverviewResponse> {
+  const data = await requestJson<OverviewResponse>(
+    buildApiPath("/eap/api/v1/overview", { scope }),
+    {},
+    baseUrl,
+  );
   return {
     ...data,
     capabilities: asArray(data.capabilities),
@@ -125,10 +164,10 @@ export async function fetchOverview(baseUrl?: string): Promise<OverviewResponse>
 export async function fetchInstances(
   runtimeType?: string,
   baseUrl?: string,
+  scope?: PortalScope,
 ): Promise<InstanceView[]> {
-  const query = runtimeType ? `?runtime_type=${encodeURIComponent(runtimeType)}` : "";
   const data = await requestJson<InstanceView[] | null>(
-    `/eap/api/v1/instances${query}`,
+    buildApiPath("/eap/api/v1/instances", { runtime_type: runtimeType, scope }),
     {},
     baseUrl,
   );
@@ -197,8 +236,15 @@ export async function fetchAgentFSHealth(baseUrl?: string): Promise<AgentFSHealt
   return requestJson<AgentFSHealth>("/eap/api/v1/workspaces/backend-health", {}, baseUrl);
 }
 
-export async function fetchWorkspaces(baseUrl?: string): Promise<Workspace[]> {
-  const data = await requestJson<Workspace[] | null>("/eap/api/v1/workspaces", {}, baseUrl);
+export async function fetchWorkspaces(
+  baseUrl?: string,
+  scope?: PortalScope,
+): Promise<Workspace[]> {
+  const data = await requestJson<Workspace[] | null>(
+    buildApiPath("/eap/api/v1/workspaces", { scope }),
+    {},
+    baseUrl,
+  );
   return asArray<Workspace>(data);
 }
 
@@ -253,8 +299,15 @@ export async function detachWorkspaceBinding(
   );
 }
 
-export async function fetchExecutions(baseUrl?: string): Promise<ExecutionRecord[]> {
-  const data = await requestJson<ExecutionRecord[] | null>("/eap/api/v1/executions", {}, baseUrl);
+export async function fetchExecutions(
+  baseUrl?: string,
+  scope?: PortalScope,
+): Promise<ExecutionRecord[]> {
+  const data = await requestJson<ExecutionRecord[] | null>(
+    buildApiPath("/eap/api/v1/executions", { scope }),
+    {},
+    baseUrl,
+  );
   return asArray<ExecutionRecord>(data).map((item) => ({
     ...item,
     artifact_refs: asArray(item.artifact_refs),
@@ -277,10 +330,8 @@ export async function fetchAuditEvents(
   limit = 50,
   baseUrl?: string,
 ): Promise<AuditRecord[]> {
-  const params = new URLSearchParams({ limit: String(limit) });
-  if (eventType) params.set("event_type", eventType);
   const data = await requestJson<{ entries?: AuditRecord[] | null }>(
-    `/eap/api/v1/audit?${params.toString()}`,
+    buildApiPath("/eap/api/v1/audit", { limit: String(limit), event_type: eventType }),
     {},
     baseUrl,
   );

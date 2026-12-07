@@ -25,13 +25,18 @@ const ADMIN_PATHS: readonly string[] = [
 export function PortalRoleSwitch() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { roleView, setRoleView } = usePortalContext();
+  const { roleView, setRoleView, isAdmin, meLoaded } = usePortalContext();
+
+  if (!meLoaded || !isAdmin) {
+    return null;
+  }
 
   function handleChange(next: PortalRoleView) {
+    const pathname = (location.pathname.replace(/\/+$/, "") || "/").toLowerCase();
     setRoleView(next);
-    if (next === "admin" && END_USER_PATHS.includes(location.pathname)) {
+    if (next === "admin" && END_USER_PATHS.includes(pathname)) {
       navigate(EAP_PATHS.overview);
-    } else if (next === "end-user" && ADMIN_PATHS.includes(location.pathname)) {
+    } else if (next === "end-user" && ADMIN_PATHS.includes(pathname)) {
       navigate(EAP_PATHS.myAgents);
     }
   }

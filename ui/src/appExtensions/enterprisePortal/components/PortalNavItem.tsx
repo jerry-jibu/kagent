@@ -37,9 +37,9 @@ function PortalNavRow({
 }: PortalNavRowProps) {
   const { mode } = useThemeMode();
   const navigate = useNavigate();
-  const { roleView, workspacesEnabled } = usePortalContext();
+  const { roleView, isAdmin, meLoaded, workspacesEnabled } = usePortalContext();
 
-  if (minRole === "admin" && roleView !== "admin") return null;
+  if (minRole === "admin" && (!meLoaded || !isAdmin || roleView !== "admin")) return null;
   if (requiresWorkspaces && !workspacesEnabled) return null;
 
   return (

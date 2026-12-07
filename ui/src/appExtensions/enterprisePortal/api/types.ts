@@ -1,5 +1,13 @@
 export type LifecyclePolicy = "always_on" | "idle_suspend" | "ephemeral";
 
+export type PortalScope = "own" | "tenant";
+
+export interface PortalMeResponse {
+  tenant_id: string;
+  principal_id: string;
+  is_admin: boolean;
+}
+
 export type RuntimeStatus =
   | "PROVISIONING"
   | "READY"

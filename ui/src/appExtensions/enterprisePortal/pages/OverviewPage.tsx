@@ -24,8 +24,8 @@ function boolTag(supported: boolean) {
 
 export function OverviewPage() {
   const theme = useTheme();
-  const { workspacesEnabled, webIdeEnabled } = usePortalContext();
-  const overviewQuery = useEapOverview();
+  const { workspacesEnabled, webIdeEnabled, listScope } = usePortalContext();
+  const overviewQuery = useEapOverview(true, listScope);
   const discoveryQuery = useKagentDiscovery();
 
   const overview = overviewQuery.data;
