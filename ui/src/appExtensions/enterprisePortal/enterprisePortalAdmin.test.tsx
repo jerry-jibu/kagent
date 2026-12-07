@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ThemeProvider } from "@emotion/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { SWRConfig } from "swr";
@@ -364,5 +364,70 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
     expect(screen.getByTestId("nav-eap-admin-instances")).toBeInTheDocument();
     expect(screen.getByTestId("nav-eap-admin-executions")).toBeInTheDocument();
     expect(screen.queryByTestId("nav-eap-admin-workspaces")).not.toBeInTheDocument();
+  });
+
+  it("filters by dsh-web runtime and provisions dsh-web defaulting to always_on while allowing idle_suspend", async () => {
+    const requestedUrls: string[] = [];
+    const postedBodies: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      requestedUrls.push(`${init?.method ?? "GET"} ${url}`);
+      if (init?.method === "POST" && url.endsWith("/eap/api/v1/instances")) {
+        postedBodies.push(JSON.parse(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            ...MOCK_INSTANCES[0],
+            id: "inst-dsh-web-1",
+            runtime_type: "dsh-web",
+            actor_name: "dsh-web-default-dev-user-01",
+            status: "PROVISIONING",
+            lifecycle: {
+              ...MOCK_INSTANCES[0].lifecycle!,
+              instance_id: "inst-dsh-web-1",
+              lifecycle_policy: "idle_suspend",
+              idle_timeout_seconds: 1800,
+            },
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes("/eap/api/v1/instances")) {
+        return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    renderAdminPortal(EAP_PATHS.instances);
+
+    const filterSegmented = await screen.findByTestId("eap-instances-runtime-filter");
+    fireEvent.click(within(filterSegmented).getByText("dsh-web"));
+    await waitFor(() => {
+      expect(requestedUrls.some((u) => u.includes("/eap/api/v1/instances?runtime_type=dsh-web"))).toBe(
+        true,
+      );
+    });
+
+    fireEvent.click(screen.getByTestId("eap-provision-instance-btn"));
+    const runtimeSegmented = await screen.findByTestId("eap-provision-runtime-select");
+    fireEvent.click(within(runtimeSegmented).getByText("dsh-web"));
+    expect(screen.queryByTestId("eap-provision-hermes-lock")).not.toBeInTheDocument();
+
+    const policySegmented = screen.getByTestId("eap-provision-policy-select");
+    expect(
+      within(policySegmented).getByText("always_on").closest("label")?.querySelector("input"),
+    ).toBeChecked();
+
+    fireEvent.click(within(policySegmented).getByText("idle_suspend"));
+    fireEvent.click(screen.getByTestId("eap-provision-submit-btn"));
+
+    await waitFor(() => {
+      expect(postedBodies).toEqual([
+        {
+          runtime_type: "dsh-web",
+          lifecycle_policy: "idle_suspend",
+          idle_timeout_seconds: 1800,
+        },
+      ]);
+    });
   });
 });

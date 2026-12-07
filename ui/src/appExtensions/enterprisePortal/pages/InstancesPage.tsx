@@ -35,6 +35,7 @@ const { Text } = Typography;
 const RUNTIME_FILTER_OPTIONS = [
   { label: "All Runtimes", value: "ALL" },
   { label: "hermes", value: "hermes" },
+  { label: "dsh-web", value: "dsh-web" },
   { label: "claude", value: "claude" },
   { label: "codex", value: "codex" },
   { label: "dsh-byo", value: "dsh-byo" },
@@ -42,6 +43,7 @@ const RUNTIME_FILTER_OPTIONS = [
 
 const PROVISION_RUNTIME_OPTIONS = [
   { label: "hermes", value: "hermes" },
+  { label: "dsh-web", value: "dsh-web" },
   { label: "claude", value: "claude" },
   { label: "codex", value: "codex" },
   { label: "dsh-byo", value: "dsh-byo" },
@@ -94,7 +96,7 @@ export function InstancesPage() {
 
   function handleProvisionRuntimeChange(nextRuntime: string) {
     setProvisionRuntime(nextRuntime);
-    if (nextRuntime === "hermes") {
+    if (nextRuntime === "hermes" || nextRuntime === "dsh-web") {
       setProvisionPolicy("always_on");
     } else if (provisionPolicy === "always_on") {
       setProvisionPolicy("idle_suspend");
