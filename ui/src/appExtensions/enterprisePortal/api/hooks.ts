@@ -29,31 +29,32 @@ import type {
   InstanceView,
   KagentDiscoveryResponse,
   OverviewResponse,
+  PortalScope,
   QuotaLedgerEntry,
   QuotaSummary,
   Workspace,
   WorkspaceBinding,
 } from "./types";
 
-export function useEapOverview(enabled = true) {
+export function useEapOverview(enabled = true, scope?: PortalScope) {
   const { eapBaseUrl, mockMode } = getPortalConfig();
   return useSWR<OverviewResponse, Error>(
-    enabled ? ["eap/overview", eapBaseUrl, mockMode] : null,
-    () => (mockMode ? Promise.resolve(MOCK_OVERVIEW) : fetchOverview(eapBaseUrl)),
+    enabled ? ["eap/overview", scope ?? "own", eapBaseUrl, mockMode] : null,
+    () => (mockMode ? Promise.resolve(MOCK_OVERVIEW) : fetchOverview(eapBaseUrl, scope)),
     { shouldRetryOnError: false },
   );
 }
 
-export function useEapInstances(runtimeType?: string, enabled = true) {
+export function useEapInstances(runtimeType?: string, enabled = true, scope?: PortalScope) {
   const { eapBaseUrl, mockMode } = getPortalConfig();
   return useSWR<InstanceView[], Error>(
-    enabled ? ["eap/instances", runtimeType ?? "", eapBaseUrl, mockMode] : null,
+    enabled ? ["eap/instances", runtimeType ?? "", scope ?? "own", eapBaseUrl, mockMode] : null,
     () =>
       mockMode
         ? Promise.resolve(
             MOCK_INSTANCES.filter((item) => !runtimeType || item.runtime_type === runtimeType),
           )
-        : fetchInstances(runtimeType, eapBaseUrl),
+        : fetchInstances(runtimeType, eapBaseUrl, scope),
     { shouldRetryOnError: false },
   );
 }
@@ -70,11 +71,11 @@ export function useKagentDiscovery(enabled = true) {
   );
 }
 
-export function useEapExecutions(enabled = true) {
+export function useEapExecutions(enabled = true, scope?: PortalScope) {
   const { eapBaseUrl, mockMode } = getPortalConfig();
   return useSWR<ExecutionRecord[], Error>(
-    enabled ? ["eap/executions", eapBaseUrl, mockMode] : null,
-    () => (mockMode ? Promise.resolve(MOCK_EXECUTIONS) : fetchExecutions(eapBaseUrl)),
+    enabled ? ["eap/executions", scope ?? "own", eapBaseUrl, mockMode] : null,
+    () => (mockMode ? Promise.resolve(MOCK_EXECUTIONS) : fetchExecutions(eapBaseUrl, scope)),
     { shouldRetryOnError: false },
   );
 }
@@ -88,11 +89,11 @@ export function useEapAgentFSHealth(enabled = true) {
   );
 }
 
-export function useEapWorkspaces(enabled = true) {
+export function useEapWorkspaces(enabled = true, scope?: PortalScope) {
   const { eapBaseUrl, mockMode } = getPortalConfig();
   return useSWR<Workspace[], Error>(
-    enabled ? ["eap/workspaces", eapBaseUrl, mockMode] : null,
-    () => (mockMode ? Promise.resolve(MOCK_WORKSPACES) : fetchWorkspaces(eapBaseUrl)),
+    enabled ? ["eap/workspaces", scope ?? "own", eapBaseUrl, mockMode] : null,
+    () => (mockMode ? Promise.resolve(MOCK_WORKSPACES) : fetchWorkspaces(eapBaseUrl, scope)),
     { shouldRetryOnError: false },
   );
 }

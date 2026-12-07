@@ -15,7 +15,7 @@ import {
   MOCK_WORKSPACES,
   MOCK_WORKSPACE_BINDINGS,
 } from "./api/fixtures";
-import type { InstanceView } from "./api/types";
+import type { InstanceView, PortalMeResponse } from "./api/types";
 import {
   AdminExecutionsNavItem,
   AdminInstancesNavItem,
@@ -23,14 +23,29 @@ import {
   AdminWorkspacesNavItem,
   MyAgentsNavItem,
 } from "./components/PortalNavItem";
-import { ExecutionsPage } from "./pages/ExecutionsPage";
-import { InstancesPage } from "./pages/InstancesPage";
-import { MyAgentsPage } from "./pages/MyAgentsPage";
-import { OverviewPage } from "./pages/OverviewPage";
-import { WorkspacesPage } from "./pages/WorkspacesPage";
+import { enterprisePortalExtension } from "./enterprisePortalExtension";
 import { EAP_PATHS } from "./paths";
 import { EnterprisePortalProvider } from "./PortalProvider";
 import { enterprisePortalTheme } from "./theme";
+
+const ADMIN_ME: PortalMeResponse = {
+  tenant_id: "default",
+  principal_id: "sub-admin-001",
+  is_admin: true,
+};
+
+const USER_ME: PortalMeResponse = {
+  tenant_id: "default",
+  principal_id: "sub-user-002",
+  is_admin: false,
+};
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
 
 function renderAdminPortal(entry: string, includeNavSidebar = false) {
   const theme = resolveAppTheme([enterprisePortalTheme], "light");
@@ -51,11 +66,9 @@ function renderAdminPortal(entry: string, includeNavSidebar = false) {
               </nav>
             ) : null}
             <Routes>
-              <Route path={EAP_PATHS.myAgents} element={<MyAgentsPage />} />
-              <Route path={EAP_PATHS.overview} element={<OverviewPage />} />
-              <Route path={EAP_PATHS.instances} element={<InstancesPage />} />
-              <Route path={EAP_PATHS.executions} element={<ExecutionsPage />} />
-              <Route path={EAP_PATHS.workspaces} element={<WorkspacesPage />} />
+              {(enterprisePortalExtension.routes ?? []).map((route) => (
+                <Route key={route.path} path={route.path} element={route.element} />
+              ))}
             </Routes>
           </EnterprisePortalProvider>
         </MemoryRouter>
@@ -64,55 +77,64 @@ function renderAdminPortal(entry: string, includeNavSidebar = false) {
   );
 }
 
-describe("enterprisePortal Admin Console (T6.2)", () => {
+describe("enterprisePortal Admin Console (T6.2 & Unified Auth RBAC)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     delete window.environmentVariables;
     window.sessionStorage.clear();
   });
 
-  it("renders Platform Overview KPIs, capabilities, discovery, and keeps Workspaces P1 disabled by default", async () => {
+  it("renders Platform Overview KPIs with ?scope=tenant, capabilities, discovery, and keeps Workspaces P1 disabled by default", async () => {
+    const requestedUrls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
       if (url.includes("/eap/api/v1/overview")) {
-        return new Response(JSON.stringify(MOCK_OVERVIEW), { status: 200 });
+        return jsonResponse(MOCK_OVERVIEW);
       }
       if (url.includes("/eap/api/v1/runtimes/kagent/agents")) {
-        return new Response(JSON.stringify(MOCK_KAGENT_DISCOVERY), { status: 200 });
+        return jsonResponse(MOCK_KAGENT_DISCOVERY);
       }
-      return new Response("{}", { status: 404 });
+      return jsonResponse({}, 404);
     });
 
     renderAdminPortal(EAP_PATHS.overview);
 
-    expect(await screen.findByTestId("eap-kpi-instances")).toHaveTextContent("2");
+    await waitFor(() => {
+      expect(screen.getByTestId("eap-kpi-instances")).toHaveTextContent("2");
+      expect(screen.getByTestId("eap-discovery-card")).toHaveTextContent("claude-deepseek");
+    });
     expect(screen.getByTestId("eap-kpi-always-on")).toHaveTextContent("1 / 10");
     expect(screen.getByTestId("eap-kpi-executions")).toHaveTextContent("2");
     expect(screen.getByTestId("eap-kpi-workspaces")).toHaveTextContent("Disabled (P1)");
     expect(screen.getByTestId("eap-capabilities-card")).toHaveTextContent(
       "Hermes Always-On Agent",
     );
-    expect(screen.getByTestId("eap-discovery-card")).toHaveTextContent("claude-deepseek");
+    expect(requestedUrls).toContain("/eap/api/v1/overview?scope=tenant");
+    expect(requestedUrls).not.toContain("/eap/api/v1/overview");
   });
 
   it("renders '—' KPI fallback and explicit Retry banner when Overview BFF fails", async () => {
     let attempts = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
       if (url.includes("/eap/api/v1/overview")) {
         attempts += 1;
         if (attempts === 1) {
-          return new Response(
-            JSON.stringify({ error: "unavailable", message: "Overview BFF offline" }),
-            { status: 503, headers: { "Content-Type": "application/json" } },
-          );
+          return jsonResponse({ error: "unavailable", message: "Overview BFF offline" }, 503);
         }
-        return new Response(JSON.stringify(MOCK_OVERVIEW), { status: 200 });
+        return jsonResponse(MOCK_OVERVIEW);
       }
       if (url.includes("/eap/api/v1/runtimes/kagent/agents")) {
-        return new Response(JSON.stringify(MOCK_KAGENT_DISCOVERY), { status: 200 });
+        return jsonResponse(MOCK_KAGENT_DISCOVERY);
       }
-      return new Response("{}", { status: 404 });
+      return jsonResponse({}, 404);
     });
 
     renderAdminPortal(EAP_PATHS.overview);
@@ -127,7 +149,7 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
     });
   });
 
-  it("enforces Hermes always_on lock, allows Wake on SUSPENDED, disables Restart on DEGRADED_READONLY, and shows Details drawer", async () => {
+  it("uses ?scope=tenant on InstancesPage, enforces Hermes always_on lock, supports Wake and forced-disconnect Restart, disables Restart on DEGRADED_READONLY, and shows Details drawer", async () => {
     const instances: InstanceView[] = [
       MOCK_INSTANCES[0],
       {
@@ -158,25 +180,35 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
       },
     ];
 
+    const requestedUrls: string[] = [];
     const postedUrls: { url: string; body?: string }[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
+      requestedUrls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
       if (init?.method === "POST") {
         postedUrls.push({
           url,
           body: typeof init.body === "string" ? init.body : undefined,
         });
         if (url.includes("/wake")) {
-          return new Response(JSON.stringify({ ...instances[1], status: "READY" }), {
-            status: 200,
+          return jsonResponse({ ...instances[1], status: "READY" });
+        }
+        if (url.includes("/restart")) {
+          return jsonResponse({
+            status: "restarting",
+            instance_id: MOCK_INSTANCES[0].id,
+            runtime_type: "hermes",
           });
         }
-        return new Response(JSON.stringify(instances[0]), { status: 200 });
+        return jsonResponse(instances[0]);
       }
       if (url.includes("/eap/api/v1/instances")) {
-        return new Response(JSON.stringify(instances), { status: 200 });
+        return jsonResponse(instances);
       }
-      return new Response("{}", { status: 404 });
+      return jsonResponse({}, 404);
     });
 
     renderAdminPortal(EAP_PATHS.instances);
@@ -184,11 +216,24 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
     expect(
       await screen.findByTestId("eap-instance-restart-inst-codex-degraded"),
     ).toBeDisabled();
+    expect(requestedUrls).toContain("GET /eap/api/v1/instances?scope=tenant");
+
+    // Forced-disconnect uses the existing POST /eap/api/v1/instances/{id}/restart endpoint.
+    fireEvent.click(screen.getByTestId(`eap-instance-restart-${MOCK_INSTANCES[0].id}`));
+    await waitFor(() => {
+      expect(
+        postedUrls.some((call) =>
+          call.url.endsWith(`/eap/api/v1/instances/${MOCK_INSTANCES[0].id}/restart`),
+        ),
+      ).toBe(true);
+    });
 
     fireEvent.click(screen.getByTestId("eap-instance-wake-inst-claude-suspended"));
     await waitFor(() => {
       expect(
-        postedUrls.some((call) => call.url.includes("/eap/api/v1/instances/inst-claude-suspended/wake")),
+        postedUrls.some((call) =>
+          call.url.includes("/eap/api/v1/instances/inst-claude-suspended/wake"),
+        ),
       ).toBe(true);
     });
 
@@ -217,49 +262,53 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
     );
   });
 
-  it("parses quotas/ledger summary shape, ingests metered usage, and filters Audit events", async () => {
+  it("uses ?scope=tenant on ExecutionsPage, parses quotas/ledger summary shape, ingests metered usage, and filters Audit events", async () => {
     const requestedUrls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       requestedUrls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
       if (url.includes("/eap/api/v1/executions")) {
-        return new Response(JSON.stringify(MOCK_EXECUTIONS), { status: 200 });
+        return jsonResponse(MOCK_EXECUTIONS);
       }
       if (url.includes("/eap/api/v1/quotas/ledger")) {
-        return new Response(
-          JSON.stringify({
-            summary: MOCK_QUOTA_LEDGER.quota,
-            entries: MOCK_QUOTA_LEDGER.entries,
-          }),
-          { status: 200 },
-        );
+        return jsonResponse({
+          summary: MOCK_QUOTA_LEDGER.quota,
+          entries: MOCK_QUOTA_LEDGER.entries,
+        });
       }
       if (url.includes("/eap/api/v1/audit")) {
-        return new Response(JSON.stringify({ entries: MOCK_AUDIT }), { status: 200 });
+        return jsonResponse({ entries: MOCK_AUDIT });
       }
       if (url.includes("/eap/api/v1/instances")) {
-        return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
+        return jsonResponse(MOCK_INSTANCES);
       }
       if (url.includes("/eap/api/v1/usage/ingest") && init?.method === "POST") {
-        return new Response(
-          JSON.stringify({ execution: MOCK_EXECUTIONS[0], quota: MOCK_QUOTA_LEDGER.quota }),
-          { status: 201 },
+        return jsonResponse(
+          { execution: MOCK_EXECUTIONS[0], quota: MOCK_QUOTA_LEDGER.quota },
+          201,
         );
       }
-      return new Response("{}", { status: 404 });
+      return jsonResponse({}, 404);
     });
 
     renderAdminPortal(EAP_PATHS.executions);
 
-    expect(await screen.findByTestId("eap-exec-quota-slots")).toHaveTextContent("1 / 10");
+    await waitFor(() => {
+      expect(screen.getByTestId("eap-exec-quota-slots")).toHaveTextContent("1 / 10");
+    });
     expect(screen.getByTestId("eap-exec-ledger-balance")).toHaveTextContent("1");
+    expect(requestedUrls).toContain("GET /eap/api/v1/executions?scope=tenant");
+    expect(requestedUrls).toContain("GET /eap/api/v1/instances?scope=tenant");
 
     fireEvent.click(screen.getByTestId("eap-record-usage-btn"));
     fireEvent.click(await screen.findByTestId("eap-usage-submit-btn"));
     await waitFor(() => {
-      expect(requestedUrls.some((u) => u.startsWith("POST ") && u.includes("/eap/api/v1/usage/ingest"))).toBe(
-        true,
-      );
+      expect(
+        requestedUrls.some((u) => u.startsWith("POST ") && u.includes("/eap/api/v1/usage/ingest")),
+      ).toBe(true);
     });
 
     fireEvent.click(screen.getByRole("tab", { name: /Audit Trail/i }));
@@ -269,49 +318,68 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
 
     await waitFor(() => {
       expect(
-        requestedUrls.some((u) => u.includes("/eap/api/v1/audit?limit=50&event_type=ALWAYS_ON_AUTO_HEAL")),
+        requestedUrls.some((u) =>
+          u.includes("/eap/api/v1/audit?limit=50&event_type=ALWAYS_ON_AUTO_HEAL"),
+        ),
       ).toBe(true);
     });
   });
 
-  it("skips all Workspace API requests when KAGENT_UI_EXTENSION_ENABLE_WORKSPACES is false", () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+  it("skips all Workspace API requests when KAGENT_UI_EXTENSION_ENABLE_WORKSPACES is false", async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
+      return jsonResponse({}, 404);
+    });
+
     renderAdminPortal(EAP_PATHS.workspaces);
 
-    expect(screen.getByTestId("eap-workspaces-disabled")).toBeInTheDocument();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("eap-workspaces-disabled")).toBeInTheDocument();
+    expect(requestedUrls).toEqual(["/eap/api/v1/me"]);
   });
 
-  it("enforces ADR-015 client-side /data guard in WorkspacesPage when Workspaces feature flag is enabled", async () => {
+  it("uses ?scope=tenant and enforces ADR-015 client-side /data guard in WorkspacesPage when Workspaces feature flag is enabled", async () => {
     window.environmentVariables = {
       KAGENT_UI_EXTENSION_ENABLE_WORKSPACES: "true",
     };
 
+    const requestedUrls: string[] = [];
     const bindBodies: unknown[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
+      requestedUrls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
       if (url.includes("/eap/api/v1/workspaces/backend-health")) {
-        return new Response(JSON.stringify(MOCK_AGENTFS_HEALTH), { status: 200 });
+        return jsonResponse(MOCK_AGENTFS_HEALTH);
       }
       if (url.includes("/bindings") && init?.method === "POST") {
         bindBodies.push(JSON.parse(String(init.body)));
-        return new Response(JSON.stringify(MOCK_WORKSPACE_BINDINGS[0]), { status: 201 });
+        return jsonResponse(MOCK_WORKSPACE_BINDINGS[0], 201);
       }
       if (url.includes("/bindings")) {
-        return new Response(JSON.stringify(MOCK_WORKSPACE_BINDINGS), { status: 200 });
+        return jsonResponse(MOCK_WORKSPACE_BINDINGS);
       }
       if (url.includes("/eap/api/v1/workspaces")) {
-        return new Response(JSON.stringify(MOCK_WORKSPACES), { status: 200 });
+        return jsonResponse(MOCK_WORKSPACES);
       }
       if (url.includes("/eap/api/v1/instances")) {
-        return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
+        return jsonResponse(MOCK_INSTANCES);
       }
-      return new Response("{}", { status: 404 });
+      return jsonResponse({}, 404);
     });
 
     renderAdminPortal(EAP_PATHS.workspaces);
 
     expect(await screen.findByTestId("eap-agentfs-health")).toHaveTextContent("Healthy");
+    expect(requestedUrls).toContain("GET /eap/api/v1/workspaces?scope=tenant");
+    expect(requestedUrls).toContain("GET /eap/api/v1/instances?scope=tenant");
+
     fireEvent.click(await screen.findByTestId("eap-bind-workspace-btn"));
 
     const mountInput = await screen.findByTestId("eap-bind-mount-path-input");
@@ -333,19 +401,24 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
     });
   });
 
-  it("hides Admin nav items by default and reveals Admin nav (except gated Workspaces) when PortalRoleSwitch toggles to admin", async () => {
+  it("reveals PortalRoleSwitch and Admin nav for verified admins without persisting to sessionStorage", async () => {
+    const requestedUrls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
       if (url.includes("/eap/api/v1/instances")) {
-        return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
+        return jsonResponse(MOCK_INSTANCES);
       }
       if (url.includes("/eap/api/v1/runtimes/kagent/agents")) {
-        return new Response(JSON.stringify(MOCK_KAGENT_DISCOVERY), { status: 200 });
+        return jsonResponse(MOCK_KAGENT_DISCOVERY);
       }
       if (url.includes("/eap/api/v1/overview")) {
-        return new Response(JSON.stringify(MOCK_OVERVIEW), { status: 200 });
+        return jsonResponse(MOCK_OVERVIEW);
       }
-      return new Response("{}", { status: 404 });
+      return jsonResponse({}, 404);
     });
 
     renderAdminPortal(EAP_PATHS.myAgents, true);
@@ -356,26 +429,35 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
     expect(screen.queryByTestId("nav-eap-admin-workspaces")).not.toBeInTheDocument();
     expect(screen.queryByTestId("nav-eap-admin-executions")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("Admin Console"));
+    fireEvent.click(await screen.findByText("Admin Console"));
 
     expect(await screen.findByTestId("eap-admin-overview-page")).toBeInTheDocument();
-    expect(window.sessionStorage.getItem("eap.portalRoleView")).toBe("admin");
+    expect(window.sessionStorage.getItem("eap.portalRoleView")).toBeNull();
     expect(screen.getByTestId("nav-eap-admin-overview")).toBeInTheDocument();
     expect(screen.getByTestId("nav-eap-admin-instances")).toBeInTheDocument();
     expect(screen.getByTestId("nav-eap-admin-executions")).toBeInTheDocument();
     expect(screen.queryByTestId("nav-eap-admin-workspaces")).not.toBeInTheDocument();
+    expect(requestedUrls).toContain("/eap/api/v1/overview?scope=tenant");
+
+    // Switching back to End-User navigates back to My Agents and hides Admin nav items.
+    fireEvent.click(screen.getByText("End-User"));
+    expect(await screen.findByTestId("eap-my-agents-page")).toBeInTheDocument();
+    expect(screen.queryByTestId("nav-eap-admin-overview")).not.toBeInTheDocument();
   });
 
-  it("filters by dsh-web runtime and provisions dsh-web defaulting to always_on while allowing idle_suspend", async () => {
+  it("filters by dsh-web runtime with ?scope=tenant and provisions dsh-web defaulting to always_on while allowing idle_suspend", async () => {
     const requestedUrls: string[] = [];
     const postedBodies: unknown[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       requestedUrls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
       if (init?.method === "POST" && url.endsWith("/eap/api/v1/instances")) {
         postedBodies.push(JSON.parse(String(init.body)));
-        return new Response(
-          JSON.stringify({
+        return jsonResponse(
+          {
             ...MOCK_INSTANCES[0],
             id: "inst-dsh-web-1",
             runtime_type: "dsh-web",
@@ -387,14 +469,14 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
               lifecycle_policy: "idle_suspend",
               idle_timeout_seconds: 1800,
             },
-          }),
-          { status: 201 },
+          },
+          201,
         );
       }
       if (url.includes("/eap/api/v1/instances")) {
-        return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
+        return jsonResponse(MOCK_INSTANCES);
       }
-      return new Response("{}", { status: 404 });
+      return jsonResponse({}, 404);
     });
 
     renderAdminPortal(EAP_PATHS.instances);
@@ -402,9 +484,11 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
     const filterSegmented = await screen.findByTestId("eap-instances-runtime-filter");
     fireEvent.click(within(filterSegmented).getByText("dsh-web"));
     await waitFor(() => {
-      expect(requestedUrls.some((u) => u.includes("/eap/api/v1/instances?runtime_type=dsh-web"))).toBe(
-        true,
-      );
+      expect(
+        requestedUrls.some((u) =>
+          u.includes("/eap/api/v1/instances?runtime_type=dsh-web&scope=tenant"),
+        ),
+      ).toBe(true);
     });
 
     fireEvent.click(screen.getByTestId("eap-provision-instance-btn"));
@@ -429,5 +513,138 @@ describe("enterprisePortal Admin Console (T6.2)", () => {
         },
       ]);
     });
+  });
+
+  it.each([
+    ["overview", EAP_PATHS.overview, "eap-admin-overview-page"],
+    ["instances", EAP_PATHS.instances, "eap-admin-instances-page"],
+    ["workspaces", EAP_PATHS.workspaces, "eap-admin-workspaces-page"],
+    ["executions", EAP_PATHS.executions, "eap-admin-executions-page"],
+  ])(
+    "blocks direct navigation to %s route for non-admin users without firing admin API calls",
+    async (_label, adminPath, pageTestId) => {
+      window.environmentVariables = {
+        KAGENT_UI_EXTENSION_ENABLE_WORKSPACES: "true",
+      };
+      window.sessionStorage.setItem("eap.portalRoleView", "admin");
+      const requestedUrls: string[] = [];
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.includes("/eap/api/v1/me")) {
+          return jsonResponse(USER_ME);
+        }
+        return jsonResponse({}, 404);
+      });
+
+      renderAdminPortal(adminPath, true);
+
+      const blocked = await screen.findByTestId("eap-admin-guard-blocked");
+      expect(blocked).toBeInTheDocument();
+      expect(screen.getByTestId("eap-admin-guard-back").closest("a")).toHaveAttribute(
+        "href",
+        EAP_PATHS.myAgents,
+      );
+      expect(screen.queryByTestId(pageTestId)).not.toBeInTheDocument();
+      expect(screen.queryByTestId("eap-role-switch")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("nav-eap-admin-overview")).not.toBeInTheDocument();
+      expect(requestedUrls).toEqual(["/eap/api/v1/me"]);
+    },
+  );
+
+  it("blocks direct navigation to admin routes while /eap/api/v1/me is pending and fails closed on error", async () => {
+    let resolveMe!: (response: Response) => void;
+    const pendingMe = new Promise<Response>((resolve) => {
+      resolveMe = resolve;
+    });
+    const requestedUrls: string[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("/eap/api/v1/me")) {
+        return pendingMe;
+      }
+      return Promise.resolve(jsonResponse({}, 404));
+    });
+
+    renderAdminPortal(EAP_PATHS.overview, true);
+
+    expect(screen.getByTestId("eap-admin-guard-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("eap-admin-overview-page")).not.toBeInTheDocument();
+    expect(requestedUrls).toEqual(["/eap/api/v1/me"]);
+
+    resolveMe(jsonResponse({ error: "internal", message: "db error" }, 500));
+
+    expect(await screen.findByTestId("eap-admin-guard-blocked")).toBeInTheDocument();
+    expect(screen.queryByTestId("eap-admin-overview-page")).not.toBeInTheDocument();
+    expect(requestedUrls).toEqual(["/eap/api/v1/me"]);
+  });
+
+  it("keeps end-user MyActivityPage caller-scoped (no ?scope=tenant) even for admin users", async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
+      if (url.includes("/eap/api/v1/overview")) {
+        return jsonResponse(MOCK_OVERVIEW);
+      }
+      if (url.includes("/eap/api/v1/executions")) {
+        return jsonResponse(MOCK_EXECUTIONS);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderAdminPortal(EAP_PATHS.myActivity);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("eap-my-quota-tile")).toHaveTextContent("1 / 10");
+    });
+    expect(requestedUrls).toContain("/eap/api/v1/overview");
+    expect(requestedUrls).toContain("/eap/api/v1/executions");
+    expect(requestedUrls.some((u) => u.includes("scope=tenant"))).toBe(false);
+  });
+
+  it("triggers startReauthentication and fails closed when /eap/api/v1/me returns 401 on an admin route", async () => {
+    const originalLocation = Object.getOwnPropertyDescriptor(window, "location");
+    const replace = vi.fn();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        pathname: EAP_PATHS.instances,
+        search: "",
+        hash: "",
+        replace,
+      },
+    });
+    window.environmentVariables = { SSO_REDIRECT_PATH: "/oauth2/start" };
+
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse({ error: "unauthorized", message: "session expired" }, 401);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    try {
+      renderAdminPortal(EAP_PATHS.instances, true);
+
+      expect(await screen.findByTestId("eap-admin-guard-blocked")).toBeInTheDocument();
+      expect(screen.queryByTestId("eap-admin-instances-page")).not.toBeInTheDocument();
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(replace).toHaveBeenCalledWith("/oauth2/start?rd=%2Feap%2Finstances");
+      expect(requestedUrls).toEqual(["/eap/api/v1/me"]);
+    } finally {
+      if (originalLocation) {
+        Object.defineProperty(window, "location", originalLocation);
+      }
+    }
   });
 });

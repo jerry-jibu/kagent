@@ -1,5 +1,6 @@
 import type { AppExtensionConfig } from "@/appExtensions";
 import { EnterprisePortalProvider } from "./PortalProvider";
+import { AdminRouteGuard } from "./components/AdminRouteGuard";
 import {
   AdminExecutionsNavItem,
   AdminInstancesNavItem,
@@ -85,9 +86,37 @@ export const enterprisePortalExtension: AppExtensionConfig = {
     { path: EAP_PATHS.hermesEmbedded, element: <HermesEmbeddedPage /> },
     { path: EAP_PATHS.connectLocal, element: <ConnectLocalCliPage /> },
     { path: EAP_PATHS.myActivity, element: <MyActivityPage /> },
-    { path: EAP_PATHS.overview, element: <OverviewPage /> },
-    { path: EAP_PATHS.instances, element: <InstancesPage /> },
-    { path: EAP_PATHS.workspaces, element: <WorkspacesPage /> },
-    { path: EAP_PATHS.executions, element: <ExecutionsPage /> },
+    {
+      path: EAP_PATHS.overview,
+      element: (
+        <AdminRouteGuard>
+          <OverviewPage />
+        </AdminRouteGuard>
+      ),
+    },
+    {
+      path: EAP_PATHS.instances,
+      element: (
+        <AdminRouteGuard>
+          <InstancesPage />
+        </AdminRouteGuard>
+      ),
+    },
+    {
+      path: EAP_PATHS.workspaces,
+      element: (
+        <AdminRouteGuard>
+          <WorkspacesPage />
+        </AdminRouteGuard>
+      ),
+    },
+    {
+      path: EAP_PATHS.executions,
+      element: (
+        <AdminRouteGuard>
+          <ExecutionsPage />
+        </AdminRouteGuard>
+      ),
+    },
   ],
 };

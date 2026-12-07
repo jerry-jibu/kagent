@@ -1,4 +1,5 @@
-import { resolveEapApiUrl } from "../config";
+import { startReauthentication } from "@/auth/reauthenticate";
+import { getPortalConfig, resolveEapApiUrl } from "../config";
 import type {
   AgentFSHealth,
   AuditRecord,
@@ -9,6 +10,8 @@ import type {
   InstanceView,
   KagentDiscoveryResponse,
   OverviewResponse,
+  PortalMeResponse,
+  PortalScope,
   QuotaLedgerEntry,
   QuotaSummary,
   RestartInstanceResponse,
@@ -65,6 +68,12 @@ interface RawErrorBody {
   message?: string;
 }
 
+function withScopeQuery(path: string, scope?: PortalScope): string {
+  if (!scope) return path;
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}scope=${encodeURIComponent(scope)}`;
+}
+
 async function requestJson<T>(
   apiPath: string,
   init: RequestInit = {},
@@ -98,6 +107,9 @@ async function requestJson<T>(
     } catch {
       // Non-JSON upstream errors (for example nginx 502 HTML) preserve status text.
     }
+    if (response.status === 401 && !getPortalConfig().mockMode) {
+      startReauthentication();
+    }
     throw new EapApiError(response.status, code, message);
   }
 
@@ -114,8 +126,24 @@ function normalizeInstance(raw: InstanceView): InstanceView {
   };
 }
 
-export async function fetchOverview(baseUrl?: string): Promise<OverviewResponse> {
-  const data = await requestJson<OverviewResponse>("/eap/api/v1/overview", {}, baseUrl);
+export async function fetchPortalMe(baseUrl?: string): Promise<PortalMeResponse> {
+  const data = await requestJson<PortalMeResponse>("/eap/api/v1/me", {}, baseUrl);
+  return {
+    tenant_id: typeof data.tenant_id === "string" ? data.tenant_id : "",
+    principal_id: typeof data.principal_id === "string" ? data.principal_id : "",
+    is_admin: Boolean(data.is_admin),
+  };
+}
+
+export async function fetchOverview(
+  baseUrl?: string,
+  scope?: PortalScope,
+): Promise<OverviewResponse> {
+  const data = await requestJson<OverviewResponse>(
+    withScopeQuery("/eap/api/v1/overview", scope),
+    {},
+    baseUrl,
+  );
   return {
     ...data,
     capabilities: asArray(data.capabilities),
@@ -125,10 +153,14 @@ export async function fetchOverview(baseUrl?: string): Promise<OverviewResponse>
 export async function fetchInstances(
   runtimeType?: string,
   baseUrl?: string,
+  scope?: PortalScope,
 ): Promise<InstanceView[]> {
-  const query = runtimeType ? `?runtime_type=${encodeURIComponent(runtimeType)}` : "";
+  const params = new URLSearchParams();
+  if (runtimeType) params.set("runtime_type", runtimeType);
+  if (scope) params.set("scope", scope);
+  const query = params.toString();
   const data = await requestJson<InstanceView[] | null>(
-    `/eap/api/v1/instances${query}`,
+    query ? `/eap/api/v1/instances?${query}` : "/eap/api/v1/instances",
     {},
     baseUrl,
   );
@@ -197,8 +229,15 @@ export async function fetchAgentFSHealth(baseUrl?: string): Promise<AgentFSHealt
   return requestJson<AgentFSHealth>("/eap/api/v1/workspaces/backend-health", {}, baseUrl);
 }
 
-export async function fetchWorkspaces(baseUrl?: string): Promise<Workspace[]> {
-  const data = await requestJson<Workspace[] | null>("/eap/api/v1/workspaces", {}, baseUrl);
+export async function fetchWorkspaces(
+  baseUrl?: string,
+  scope?: PortalScope,
+): Promise<Workspace[]> {
+  const data = await requestJson<Workspace[] | null>(
+    withScopeQuery("/eap/api/v1/workspaces", scope),
+    {},
+    baseUrl,
+  );
   return asArray<Workspace>(data);
 }
 
@@ -253,8 +292,15 @@ export async function detachWorkspaceBinding(
   );
 }
 
-export async function fetchExecutions(baseUrl?: string): Promise<ExecutionRecord[]> {
-  const data = await requestJson<ExecutionRecord[] | null>("/eap/api/v1/executions", {}, baseUrl);
+export async function fetchExecutions(
+  baseUrl?: string,
+  scope?: PortalScope,
+): Promise<ExecutionRecord[]> {
+  const data = await requestJson<ExecutionRecord[] | null>(
+    withScopeQuery("/eap/api/v1/executions", scope),
+    {},
+    baseUrl,
+  );
   return asArray<ExecutionRecord>(data).map((item) => ({
     ...item,
     artifact_refs: asArray(item.artifact_refs),

@@ -5,6 +5,7 @@ import type {
   InstanceView,
   KagentDiscoveryResponse,
   OverviewResponse,
+  PortalMeResponse,
   QuotaLedgerEntry,
   QuotaSummary,
   Workspace,
@@ -15,6 +16,12 @@ import type {
  * Explicit in-memory fixtures, used ONLY when `ENABLE_MOCK_UI=true`.
  * Live mode (`ENABLE_MOCK_UI=false`) never falls back to these on HTTP failure.
  */
+export const MOCK_ME: PortalMeResponse = {
+  tenant_id: "default",
+  principal_id: "dev-user",
+  is_admin: true,
+};
+
 export const MOCK_OVERVIEW: OverviewResponse = {
   tenant_id: "default",
   quota: {
