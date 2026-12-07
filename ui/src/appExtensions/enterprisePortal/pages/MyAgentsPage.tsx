@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Button, Card, Modal, Space, Tag, Typography } from "antd";
 import { css, useTheme } from "@emotion/react";
-import { Bot, ExternalLink, Monitor, RefreshCw, Terminal } from "lucide-react";
+import { Bot, ExternalLink, Monitor, Play, RefreshCw, Terminal } from "lucide-react";
 import toast from "react-hot-toast";
 import { Link, useNavigate } from "react-router-dom";
 import { PageFrame } from "@/components/Structure/PageFrame";
@@ -10,10 +10,11 @@ import {
   EapApiError,
   ensureInstance,
   restartInstance,
+  wakeInstance,
 } from "../api/client";
 import { useEapInstances, useKagentDiscovery } from "../api/hooks";
 import type { AgentSummary, InstanceView } from "../api/types";
-import { resolveHermesUrl, resolveWebIdeUrl } from "../config";
+import { resolveDshUrl, resolveHermesUrl, resolveWebIdeUrl } from "../config";
 import { PortalRoleSwitch } from "../components/PortalRoleSwitch";
 import { EAP_PATHS } from "../paths";
 import { usePortalContext } from "../portalContext";
@@ -38,49 +39,75 @@ export function MyAgentsPage() {
   const instancesQuery = useEapInstances();
   const discoveryQuery = useKagentDiscovery();
 
-  const [busyAction, setBusyAction] = useState(false);
+  const [busyRuntime, setBusyRuntime] = useState<"hermes" | "dsh-web" | null>(null);
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const hermesInstance: InstanceView | undefined = (instancesQuery.data ?? []).find(
     (inst) => inst.runtime_type === "hermes",
   );
+  const dshInstance: InstanceView | undefined = (instancesQuery.data ?? []).find(
+    (inst) => inst.runtime_type === "dsh-web",
+  );
+  const degradedInstance = [hermesInstance, dshInstance].find(
+    (inst): inst is InstanceView => inst?.status === "DEGRADED_READONLY",
+  );
   const hermesDirectUrl = resolveHermesUrl("/", config.hermesUrl);
   const hermesDesktopUrl = resolveHermesUrl("desktop", config.hermesUrl);
+  const dshDirectUrl = resolveDshUrl("/", config.dshUrl);
   const discoveredAgents: AgentSummary[] = discoveryQuery.data?.agents ?? [];
 
-  async function handleProvisionHermes() {
-    setBusyAction(true);
+  async function handleProvisionRuntime(runtime: "hermes" | "dsh-web") {
+    const label = runtime === "hermes" ? "Hermes Always-On assistant" : "DeepSeek Harness Web";
+    setBusyRuntime(runtime);
     setActionError(null);
     try {
       await ensureInstance(
-        { runtime_type: "hermes", lifecycle_policy: "always_on" },
+        { runtime_type: runtime, lifecycle_policy: "always_on" },
         config.eapBaseUrl,
       );
       await instancesQuery.mutate();
-      toast.success("Hermes Always-On assistant ensured");
+      toast.success(`${label} ensured`);
     } catch (err) {
-      const msg = err instanceof EapApiError ? err.message : "Failed to ensure Hermes assistant";
+      const msg = err instanceof EapApiError ? err.message : `Failed to ensure ${label}`;
       setActionError(msg);
       toast.error(msg);
     } finally {
-      setBusyAction(false);
+      setBusyRuntime(null);
     }
   }
 
-  async function handleRestartHermes(instance: InstanceView) {
-    setBusyAction(true);
+  async function handleRestartRuntime(instance: InstanceView, runtime: "hermes" | "dsh-web") {
+    const label = runtime === "hermes" ? "Hermes Always-On assistant" : "DeepSeek Harness Web";
+    setBusyRuntime(runtime);
     setActionError(null);
     try {
       await restartInstance(instance.id, config.eapBaseUrl);
       await instancesQuery.mutate();
-      toast.success("Hermes Always-On assistant restarted");
+      toast.success(`${label} restarted`);
     } catch (err) {
-      const msg = err instanceof EapApiError ? err.message : "Failed to restart Hermes assistant";
+      const msg = err instanceof EapApiError ? err.message : `Failed to restart ${label}`;
       setActionError(msg);
       toast.error(msg);
     } finally {
-      setBusyAction(false);
+      setBusyRuntime(null);
+    }
+  }
+
+  async function handleWakeRuntime(instance: InstanceView, runtime: "hermes" | "dsh-web") {
+    const label = runtime === "hermes" ? "Hermes Always-On assistant" : "DeepSeek Harness Web";
+    setBusyRuntime(runtime);
+    setActionError(null);
+    try {
+      await wakeInstance(instance.id, config.eapBaseUrl);
+      await instancesQuery.mutate();
+      toast.success(`${label} waking`);
+    } catch (err) {
+      const msg = err instanceof EapApiError ? err.message : `Failed to wake ${label}`;
+      setActionError(msg);
+      toast.error(msg);
+    } finally {
+      setBusyRuntime(null);
     }
   }
 
@@ -118,13 +145,13 @@ export function MyAgentsPage() {
           />
         ) : null}
 
-        {hermesInstance?.status === "DEGRADED_READONLY" ? (
+        {degradedInstance ? (
           <Alert
             type="warning"
             showIcon
             data-testid="eap-quarantine-banner"
             title="Rollback Protection Quarantine Active"
-            description={`${hermesInstance.actor_name} is isolated in read-only mode because /data contains a newer watermark without a rollback snapshot.`}
+            description={`${degradedInstance.actor_name} is isolated in read-only mode because /data contains a newer watermark without a rollback snapshot.`}
           />
         ) : null}
 
@@ -220,12 +247,22 @@ export function MyAgentsPage() {
               >
                 Embedded View
               </Button>
+              {hermesInstance?.status === "SUSPENDED" ? (
+                <Button
+                  icon={<Play size={14} />}
+                  loading={busyRuntime === "hermes"}
+                  onClick={() => void handleWakeRuntime(hermesInstance, "hermes")}
+                  data-testid="eap-hermes-wake"
+                >
+                  Wake
+                </Button>
+              ) : null}
               {hermesInstance ? (
                 <Button
                   icon={<RefreshCw size={14} />}
-                  loading={busyAction}
+                  loading={busyRuntime === "hermes"}
                   disabled={hermesInstance.status === "DEGRADED_READONLY"}
-                  onClick={() => void handleRestartHermes(hermesInstance)}
+                  onClick={() => void handleRestartRuntime(hermesInstance, "hermes")}
                   data-testid="eap-hermes-restart"
                 >
                   Restart
@@ -233,8 +270,8 @@ export function MyAgentsPage() {
               ) : !instancesQuery.error ? (
                 <Button
                   icon={<Bot size={14} />}
-                  loading={busyAction}
-                  onClick={() => void handleProvisionHermes()}
+                  loading={busyRuntime === "hermes"}
+                  onClick={() => void handleProvisionRuntime("hermes")}
                   data-testid="eap-hermes-provision"
                 >
                   Start Personal Hermes
@@ -247,6 +284,85 @@ export function MyAgentsPage() {
               >
                 Desktop (Exp)
               </Button>
+            </Space>
+          </div>
+        </Card>
+
+        <Card
+          data-testid="eap-dsh-hero-card"
+          css={{
+            background: theme.color.surfaceCard,
+            borderColor: theme.color.border,
+          }}
+        >
+          <div
+            css={css`
+              display: flex;
+              flex-wrap: wrap;
+              align-items: center;
+              justify-content: space-between;
+              gap: ${theme.space(4)};
+            `}
+          >
+            <div css={{ flex: "1 1 360px" }}>
+              <Space size={8} wrap css={{ marginBottom: theme.space(2) }}>
+                <Tag color={statusTagColor(dshInstance?.status ?? "UNPROVISIONED")}>
+                  {dshInstance ? dshInstance.status : "Not Started"}
+                </Tag>
+                <Tag color="geekblue">Always-On (:3080)</Tag>
+                <Tag>Same-Origin Proxy</Tag>
+              </Space>
+
+              <Typography.Title level={4} css={{ margin: `0 0 ${theme.space(1)} 0` }}>
+                My DeepSeek Harness Web
+              </Typography.Title>
+              <Paragraph css={{ margin: 0, color: theme.color.textMuted }}>
+                Dedicated DeepSeek Harness Web UI pre-seeded with enterprise{" "}
+                <Text code>deepseek-flash</Text> and proxied at <Text code>{dshDirectUrl}</Text>.
+              </Paragraph>
+            </div>
+
+            <Space size={8} wrap>
+              <Button
+                type="primary"
+                icon={<ExternalLink size={14} />}
+                href={dshDirectUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="eap-dsh-open-web"
+              >
+                Open DSH Web
+              </Button>
+              {dshInstance?.status === "SUSPENDED" ? (
+                <Button
+                  icon={<Play size={14} />}
+                  loading={busyRuntime === "dsh-web"}
+                  onClick={() => void handleWakeRuntime(dshInstance, "dsh-web")}
+                  data-testid="eap-dsh-wake"
+                >
+                  Wake
+                </Button>
+              ) : null}
+              {dshInstance ? (
+                <Button
+                  icon={<RefreshCw size={14} />}
+                  loading={busyRuntime === "dsh-web"}
+                  disabled={dshInstance.status === "DEGRADED_READONLY"}
+                  onClick={() => void handleRestartRuntime(dshInstance, "dsh-web")}
+                  data-testid="eap-dsh-restart"
+                >
+                  Restart
+                </Button>
+              ) : !instancesQuery.error ? (
+                <Button
+                  icon={<Bot size={14} />}
+                  loading={busyRuntime === "dsh-web"}
+                  onClick={() => void handleProvisionRuntime("dsh-web")}
+                  data-testid="eap-dsh-provision"
+                >
+                  Start DeepSeek Harness Web
+                </Button>
+              ) : null}
             </Space>
           </div>
         </Card>

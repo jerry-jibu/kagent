@@ -9,6 +9,8 @@ export interface PortalConfig {
   readonly eapBaseUrl: string;
   /** Default `/hermes/` routes through same-origin portal-proxy to native Hermes Webapp (:9120). */
   readonly hermesUrl: string;
+  /** Default `/dsh/` routes through same-origin portal-proxy to native DeepSeek Harness Web UI (:3080). */
+  readonly dshUrl: string;
   /** Corporate agentgateway URL formatted in the Local CLI & IDE Connect Wizard. */
   readonly gatewayUrl: string;
   /** Decoupled feature flag gating AgentFS Workspaces (default false for P0 focus). */
@@ -29,6 +31,7 @@ export function getPortalConfig(): PortalConfig {
   return {
     eapBaseUrl: readEnv("KAGENT_UI_EXTENSION_EAP_BASE_URL", "").replace(/\/+$/, ""),
     hermesUrl: readEnv("KAGENT_UI_EXTENSION_HERMES_URL", "/hermes/"),
+    dshUrl: readEnv("KAGENT_UI_EXTENSION_DSH_URL", "/dsh/"),
     gatewayUrl: readEnv(
       "KAGENT_UI_EXTENSION_GATEWAY_URL",
       "https://gateway.company.internal",
@@ -64,6 +67,22 @@ export function resolveHermesUrl(
   hermesBase = getPortalConfig().hermesUrl,
 ): string {
   const trimmed = hermesBase.trim() || "/hermes/";
+  const withTrailingSlash = trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
+  const cleanSubpath = subpath.replace(/^\/+/, "");
+  const combined = `${withTrailingSlash}${cleanSubpath}`;
+  return combined.startsWith("/") && !combined.startsWith("//")
+    ? withBasePath(combined)
+    : combined;
+}
+
+/**
+ * Resolves a native DeepSeek Harness Web UI URL (`/`) from `KAGENT_UI_EXTENSION_DSH_URL`.
+ */
+export function resolveDshUrl(
+  subpath = "",
+  dshBase = getPortalConfig().dshUrl,
+): string {
+  const trimmed = dshBase.trim() || "/dsh/";
   const withTrailingSlash = trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
   const cleanSubpath = subpath.replace(/^\/+/, "");
   const combined = `${withTrailingSlash}${cleanSubpath}`;

@@ -14,6 +14,7 @@ import { asArray, validateMountPathADR015 } from "./api/client";
 import { MOCK_INSTANCES, MOCK_KAGENT_DISCOVERY } from "./api/fixtures";
 import {
   getPortalConfig,
+  resolveDshUrl,
   resolveEapApiUrl,
   resolveHermesUrl,
   resolveWebIdeUrl,
@@ -93,6 +94,8 @@ describe("enterprisePortalExtension", () => {
     );
     expect(resolveHermesUrl("/", "/hermes/")).toBe("/hermes/");
     expect(resolveHermesUrl("desktop", "/hermes")).toBe("/hermes/desktop");
+    expect(resolveDshUrl("/", "/dsh/")).toBe("/dsh/");
+    expect(resolveDshUrl("", "/dsh")).toBe("/dsh/");
     expect(resolveWebIdeUrl(undefined, "/ide/")).toBe("/ide/");
     expect(resolveWebIdeUrl("claude-deepseek", "/ide")).toBe("/ide/?agent=claude-deepseek");
   });
@@ -181,5 +184,111 @@ describe("enterprisePortalExtension", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Codex CLI" }));
     const codexBox = await screen.findByTestId("eap-snippet-codex-toml");
     expect(codexBox).toHaveTextContent("https://gw.internal.corp/openai/v1");
+  });
+
+  it("renders My DeepSeek Harness Web card with Open DSH Web link and Start action when unprovisioned", async () => {
+    const postedPayloads: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/eap/api/v1/instances") && init?.method === "POST") {
+        postedPayloads.push(JSON.parse(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            ...MOCK_INSTANCES[0],
+            id: "inst-dsh-web-1",
+            runtime_type: "dsh-web",
+            actor_name: "dsh-web-default-dev-user-01",
+            status: "PROVISIONING",
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes("/eap/api/v1/instances")) {
+        return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
+      }
+      if (url.includes("/eap/api/v1/runtimes/kagent/agents")) {
+        return new Response(JSON.stringify(MOCK_KAGENT_DISCOVERY), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    renderWithPortal(EAP_PATHS.myAgents);
+
+    const dshCard = await screen.findByTestId("eap-dsh-hero-card");
+    expect(dshCard).toHaveTextContent("My DeepSeek Harness Web");
+    expect(dshCard).toHaveTextContent("Not Started");
+    expect(screen.getByTestId("eap-dsh-open-web")).toHaveAttribute("href", "/dsh/");
+
+    fireEvent.click(screen.getByTestId("eap-dsh-provision"));
+    await waitFor(() => {
+      expect(postedPayloads).toEqual([
+        { runtime_type: "dsh-web", lifecycle_policy: "always_on" },
+      ]);
+    });
+  });
+
+  it("supports Wake on SUSPENDED and Restart on READY My DeepSeek Harness Web instance", async () => {
+    const postedUrls: string[] = [];
+    let currentStatus: "SUSPENDED" | "READY" = "SUSPENDED";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        postedUrls.push(url);
+        if (url.includes("/wake")) {
+          currentStatus = "READY";
+        }
+        return new Response(
+          JSON.stringify({
+            ...MOCK_INSTANCES[0],
+            id: "inst-dsh-web-1",
+            runtime_type: "dsh-web",
+            actor_name: "dsh-web-default-dev-user-01",
+            status: currentStatus,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/eap/api/v1/instances")) {
+        return new Response(
+          JSON.stringify([
+            MOCK_INSTANCES[0],
+            {
+              ...MOCK_INSTANCES[0],
+              id: "inst-dsh-web-1",
+              runtime_type: "dsh-web",
+              actor_name: "dsh-web-default-dev-user-01",
+              status: currentStatus,
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/eap/api/v1/runtimes/kagent/agents")) {
+        return new Response(JSON.stringify(MOCK_KAGENT_DISCOVERY), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    renderWithPortal(EAP_PATHS.myAgents);
+
+    fireEvent.click(await screen.findByTestId("eap-dsh-wake"));
+    await waitFor(() => {
+      expect(postedUrls.some((u) => u.endsWith("/eap/api/v1/instances/inst-dsh-web-1/wake"))).toBe(
+        true,
+      );
+      expect(screen.queryByTestId("eap-dsh-wake")).not.toBeInTheDocument();
+    });
+
+    const restartBtn = screen.getByTestId("eap-dsh-restart");
+    await waitFor(() => {
+      expect(restartBtn).not.toBeDisabled();
+      expect(restartBtn).not.toHaveClass("ant-btn-loading");
+    });
+    fireEvent.click(restartBtn);
+    await waitFor(() => {
+      expect(
+        postedUrls.some((u) => u.endsWith("/eap/api/v1/instances/inst-dsh-web-1/restart")),
+      ).toBe(true);
+    });
   });
 });
