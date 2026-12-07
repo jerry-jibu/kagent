@@ -29,7 +29,7 @@ import {
   useEapWorkspaceBindings,
   useEapWorkspaces,
 } from "../api/hooks";
-import type { PortalScope, Workspace, WorkspaceBinding } from "../api/types";
+import type { Workspace, WorkspaceBinding } from "../api/types";
 import { PortalRoleSwitch } from "../components/PortalRoleSwitch";
 import { usePortalContext } from "../portalContext";
 
@@ -37,12 +37,11 @@ const { Text } = Typography;
 
 export function WorkspacesPage() {
   const theme = useTheme();
-  const { workspacesEnabled, isAdmin, roleView } = usePortalContext();
-  const scope: PortalScope | undefined = isAdmin && roleView === "admin" ? "tenant" : undefined;
+  const { workspacesEnabled, listScope } = usePortalContext();
 
   const healthQuery = useEapAgentFSHealth(workspacesEnabled);
-  const workspacesQuery = useEapWorkspaces(workspacesEnabled, scope);
-  const instancesQuery = useEapInstances(undefined, workspacesEnabled, scope);
+  const workspacesQuery = useEapWorkspaces(workspacesEnabled, listScope);
+  const instancesQuery = useEapInstances(undefined, workspacesEnabled, listScope);
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
   const effectiveWorkspaceId =

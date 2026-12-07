@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThemeProvider } from "@emotion/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { SWRConfig } from "swr";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resolveAppTheme,
   validateAppExtensions,
@@ -38,19 +38,22 @@ import {
 import { enterprisePortalExtension } from "./enterprisePortalExtension";
 import { ConnectLocalCliPage } from "./pages/ConnectLocalCliPage";
 import { MyAgentsPage } from "./pages/MyAgentsPage";
-import { EAP_PATHS } from "./paths";
+import { EAP_PATHS, isLoginRoute } from "./paths";
 import { usePortalContext } from "./portalContext";
 import { EnterprisePortalProvider } from "./PortalProvider";
 import { enterprisePortalTheme } from "./theme";
 
 function PortalStateProbe() {
-  const { roleView, setRoleView, isAdmin, meLoaded, me } = usePortalContext();
+  const { roleView, setRoleView, isAdmin, meLoaded, meStatus, listScope, user } =
+    usePortalContext();
   return (
     <div data-testid="eap-portal-state-probe">
       <span data-testid="probe-role-view">{roleView}</span>
       <span data-testid="probe-is-admin">{String(isAdmin)}</span>
       <span data-testid="probe-me-loaded">{String(meLoaded)}</span>
-      <span data-testid="probe-principal">{me?.principal_id ?? "none"}</span>
+      <span data-testid="probe-me-status">{meStatus}</span>
+      <span data-testid="probe-list-scope">{listScope ?? "none"}</span>
+      <span data-testid="probe-user">{user?.displayName ?? "none"}</span>
       <button type="button" data-testid="probe-try-admin" onClick={() => setRoleView("admin")}>
         Try Admin
       </button>
@@ -79,6 +82,7 @@ function renderWithPortal(entry: string, options?: { includeNav?: boolean; inclu
             <Routes>
               <Route path={EAP_PATHS.myAgents} element={<MyAgentsPage />} />
               <Route path={EAP_PATHS.connectLocal} element={<ConnectLocalCliPage />} />
+              <Route path="/login" element={<div data-testid="test-login-route">Login</div>} />
             </Routes>
           </EnterprisePortalProvider>
         </MemoryRouter>
@@ -88,8 +92,14 @@ function renderWithPortal(entry: string, options?: { includeNav?: boolean; inclu
 }
 
 describe("enterprisePortalExtension", () => {
+  beforeEach(() => {
+    // Vitest sets KAGENT_UI_VITE_API_MODE=mock; pin ENABLE_MOCK_UI=false so live tests exercise real /me and 401 paths.
+    window.environmentVariables = { ENABLE_MOCK_UI: "false" };
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     delete window.environmentVariables;
     window.sessionStorage.clear();
   });
@@ -149,6 +159,12 @@ describe("enterprisePortalExtension", () => {
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
+      if (url.includes("/eap/api/v1/me")) {
+        return new Response(
+          JSON.stringify({ tenant_id: "default", principal_id: "user", is_admin: false }),
+          { status: 200 },
+        );
+      }
       if (url.includes("/eap/api/v1/instances")) {
         return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
       }
@@ -174,11 +190,18 @@ describe("enterprisePortalExtension", () => {
 
   it("renders opt-in Web IDE launch link only when KAGENT_UI_EXTENSION_ENABLE_WEB_IDE=true", async () => {
     window.environmentVariables = {
+      ENABLE_MOCK_UI: "false",
       KAGENT_UI_EXTENSION_ENABLE_WEB_IDE: "true",
       KAGENT_UI_EXTENSION_WEB_IDE_URL: "/ide/",
     };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
+      if (url.includes("/eap/api/v1/me")) {
+        return new Response(
+          JSON.stringify({ tenant_id: "default", principal_id: "user", is_admin: false }),
+          { status: 200 },
+        );
+      }
       if (url.includes("/eap/api/v1/instances")) {
         return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
       }
@@ -196,6 +219,7 @@ describe("enterprisePortalExtension", () => {
   });
 
   it("shows explicit error banner without falling back to fixtures when BFF fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       return new Response(
         JSON.stringify({ error: "service_unavailable", message: "BFF backend offline" }),
@@ -212,8 +236,15 @@ describe("enterprisePortalExtension", () => {
 
   it("renders Local CLI & IDE gateway configs and copies via shared helper", async () => {
     window.environmentVariables = {
+      ENABLE_MOCK_UI: "false",
       KAGENT_UI_EXTENSION_GATEWAY_URL: "https://gw.internal.corp",
     };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({ tenant_id: "default", principal_id: "user", is_admin: false }),
+        { status: 200 },
+      ),
+    );
     const copySpy = vi.spyOn(copyModule, "copyText").mockResolvedValue(true);
 
     renderWithPortal(`${EAP_PATHS.connectLocal}?tool=claude`);
@@ -233,6 +264,12 @@ describe("enterprisePortalExtension", () => {
     const postedPayloads: unknown[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
+      if (url.includes("/eap/api/v1/me")) {
+        return new Response(
+          JSON.stringify({ tenant_id: "default", principal_id: "user", is_admin: false }),
+          { status: 200 },
+        );
+      }
       if (url.includes("/eap/api/v1/instances") && init?.method === "POST") {
         postedPayloads.push(JSON.parse(String(init.body)));
         return new Response(
@@ -275,6 +312,12 @@ describe("enterprisePortalExtension", () => {
     let currentStatus: "SUSPENDED" | "READY" = "SUSPENDED";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
+      if (url.includes("/eap/api/v1/me")) {
+        return new Response(
+          JSON.stringify({ tenant_id: "default", principal_id: "user", is_admin: false }),
+          { status: 200 },
+        );
+      }
       if (init?.method === "POST") {
         postedUrls.push(url);
         if (url.includes("/wake")) {
@@ -406,7 +449,10 @@ describe("enterprisePortalExtension", () => {
         replace,
       },
     });
-    window.environmentVariables = { SSO_REDIRECT_PATH: "/oauth2/start" };
+    window.environmentVariables = {
+      ENABLE_MOCK_UI: "false",
+      SSO_REDIRECT_PATH: "/oauth2/start",
+    };
 
     try {
       vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -462,6 +508,124 @@ describe("enterprisePortalExtension", () => {
     }
   });
 
+  it("fails closed on non-boolean is_admin values such as the string 'false'", async () => {
+    for (const rawValue of ["false", "true", 1, null, undefined]) {
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            tenant_id: "acme",
+            principal_id: "sub-string-bool",
+            is_admin: rawValue,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      const me = await fetchPortalMe();
+      expect(me.is_admin).toBe(false);
+    }
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/eap/api/v1/me")) {
+        return new Response(
+          JSON.stringify({
+            tenant_id: "acme",
+            principal_id: "sub-string-false",
+            is_admin: "false",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/eap/api/v1/instances")) {
+        return new Response(JSON.stringify(MOCK_INSTANCES), { status: 200 });
+      }
+      if (url.includes("/eap/api/v1/runtimes/kagent/agents")) {
+        return new Response(JSON.stringify(MOCK_KAGENT_DISCOVERY), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    renderWithPortal(EAP_PATHS.myAgents, { includeNav: true, includeProbe: true });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-me-status")).toHaveTextContent("ready");
+    });
+    expect(screen.getByTestId("probe-me-loaded")).toHaveTextContent("true");
+    expect(screen.getByTestId("probe-is-admin")).toHaveTextContent("false");
+    expect(screen.getByTestId("probe-role-view")).toHaveTextContent("end-user");
+    expect(screen.getByTestId("probe-list-scope")).toHaveTextContent("none");
+    expect(screen.queryByTestId("eap-role-switch")).not.toBeInTheDocument();
+  });
+
+  it("skips /eap/api/v1/me and does not clobber rd on /login", async () => {
+    expect(isLoginRoute("/login")).toBe(true);
+    expect(isLoginRoute("/login/")).toBe(true);
+    expect(isLoginRoute("/ui/LOGIN/")).toBe(true);
+    expect(isLoginRoute("/eap/my-agents")).toBe(false);
+    expect(isLoginRoute("/login/callback")).toBe(false);
+    expect(isLoginRoute("/my-login")).toBe(false);
+
+    const originalLocation = Object.getOwnPropertyDescriptor(window, "location");
+    const replace = vi.fn();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        pathname: "/login",
+        search: "?rd=%2Feap%2Fmy-agents",
+        hash: "",
+        replace,
+      },
+    });
+    window.environmentVariables = {
+      ENABLE_MOCK_UI: "false",
+      SSO_REDIRECT_PATH: "/oauth2/start",
+    };
+
+    try {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ error: "unauthorized", message: "sign in required" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+      renderWithPortal("/login?rd=%2Feap%2Fmy-agents", { includeProbe: true });
+
+      expect(await screen.findByTestId("test-login-route")).toBeInTheDocument();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+      expect(screen.getByTestId("probe-is-admin")).toHaveTextContent("false");
+      expect(screen.getByTestId("probe-role-view")).toHaveTextContent("end-user");
+      expect(screen.getByTestId("probe-list-scope")).toHaveTextContent("none");
+
+      // Even a direct 401 API call while on /login must NOT clobber ?rd=... via startReauthentication().
+      await expect(fetchPortalMe()).rejects.toMatchObject({ status: 401 });
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      if (originalLocation) {
+        Object.defineProperty(window, "location", originalLocation);
+      }
+    }
+  });
+
+  it("resolves mockMode from ENABLE_MOCK_UI first and falls back to KAGENT_UI_VITE_API_MODE=mock when unset", () => {
+    delete window.environmentVariables;
+    expect(getPortalConfig().mockMode).toBe(true);
+
+    window.environmentVariables = { ENABLE_MOCK_UI: "false" };
+    expect(getPortalConfig().mockMode).toBe(false);
+
+    window.environmentVariables = { ENABLE_MOCK_UI: "true" };
+    expect(getPortalConfig().mockMode).toBe(true);
+
+    delete window.environmentVariables;
+    vi.stubEnv("KAGENT_UI_VITE_API_MODE", "live");
+    expect(getPortalConfig().mockMode).toBe(false);
+
+    vi.stubEnv("KAGENT_UI_VITE_API_MODE", "");
+    expect(getPortalConfig().mockMode).toBe(false);
+  });
+
   it("locks non-admin users to end-user view, ignores sessionStorage, hides role switch and admin nav, and omits ?scope=tenant", async () => {
     window.sessionStorage.setItem("eap.portalRoleView", "admin");
     const requestedUrls: string[] = [];
@@ -493,13 +657,15 @@ describe("enterprisePortalExtension", () => {
     await waitFor(() => {
       expect(screen.getByTestId("probe-me-loaded")).toHaveTextContent("true");
     });
+    expect(screen.getByTestId("probe-me-status")).toHaveTextContent("ready");
     expect(screen.getByTestId("probe-is-admin")).toHaveTextContent("false");
     expect(screen.getByTestId("probe-role-view")).toHaveTextContent("end-user");
-    expect(screen.getByTestId("probe-principal")).toHaveTextContent("sub-bob-002");
+    expect(screen.getByTestId("probe-list-scope")).toHaveTextContent("none");
 
     // Attempting to switch to admin programmatically must remain locked to end-user.
     fireEvent.click(screen.getByTestId("probe-try-admin"));
     expect(screen.getByTestId("probe-role-view")).toHaveTextContent("end-user");
+    expect(screen.getByTestId("probe-list-scope")).toHaveTextContent("none");
 
     expect(screen.queryByTestId("eap-role-switch")).not.toBeInTheDocument();
     expect(screen.getByTestId("nav-eap-my-agents")).toBeInTheDocument();
@@ -512,8 +678,9 @@ describe("enterprisePortalExtension", () => {
     expect(requestedUrls.some((u) => u.includes("scope=tenant"))).toBe(false);
   });
 
-  it("fails closed to end-user view while /eap/api/v1/me is pending and when it fails", async () => {
+  it("fails closed to end-user view while /eap/api/v1/me is pending and logs a warning when it fails", async () => {
     window.sessionStorage.setItem("eap.portalRoleView", "admin");
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     let rejectMe!: (err: Error) => void;
     const pendingMe = new Promise<Response>((_resolve, reject) => {
       rejectMe = reject;
@@ -538,28 +705,35 @@ describe("enterprisePortalExtension", () => {
     renderWithPortal(EAP_PATHS.myAgents, { includeNav: true, includeProbe: true });
 
     // While /me is pending: locked to end-user, role switch and admin nav hidden.
+    expect(screen.getByTestId("probe-me-status")).toHaveTextContent("loading");
     expect(screen.getByTestId("probe-me-loaded")).toHaveTextContent("false");
     expect(screen.getByTestId("probe-is-admin")).toHaveTextContent("false");
     expect(screen.getByTestId("probe-role-view")).toHaveTextContent("end-user");
+    expect(screen.getByTestId("probe-list-scope")).toHaveTextContent("none");
     expect(screen.queryByTestId("eap-role-switch")).not.toBeInTheDocument();
     expect(screen.queryByTestId("nav-eap-admin-overview")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("probe-try-admin"));
     expect(screen.getByTestId("probe-role-view")).toHaveTextContent("end-user");
 
-    // Once /me fails: stays fail-closed to end-user with meLoaded=true.
+    // Once /me fails: logs a warning and stays fail-closed to end-user with meStatus="error".
     rejectMe(new Error("network offline"));
     await waitFor(() => {
-      expect(screen.getByTestId("probe-me-loaded")).toHaveTextContent("true");
+      expect(screen.getByTestId("probe-me-status")).toHaveTextContent("error");
     });
+    expect(screen.getByTestId("probe-me-loaded")).toHaveTextContent("true");
     expect(screen.getByTestId("probe-is-admin")).toHaveTextContent("false");
-    expect(screen.getByTestId("probe-principal")).toHaveTextContent("none");
     expect(screen.getByTestId("probe-role-view")).toHaveTextContent("end-user");
+    expect(screen.getByTestId("probe-list-scope")).toHaveTextContent("none");
+    expect(warnSpy).toHaveBeenCalledWith(
+      "[enterprise-portal] failed to fetch /eap/api/v1/me; locking portal to end-user view",
+      expect.any(EapApiError),
+    );
     expect(screen.queryByTestId("eap-role-switch")).not.toBeInTheDocument();
     expect(screen.queryByTestId("nav-eap-admin-overview")).not.toBeInTheDocument();
   });
 
-  it("skips /eap/api/v1/me in mockMode and preserves default end-user nav state", async () => {
+  it("skips /eap/api/v1/me in mockMode without fabricating a signed-in user and preserves default end-user nav state", async () => {
     window.environmentVariables = {
       ENABLE_MOCK_UI: "true",
     };
@@ -569,10 +743,12 @@ describe("enterprisePortalExtension", () => {
 
     expect(await screen.findByTestId("eap-mock-banner")).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId("probe-me-status")).toHaveTextContent("mock");
     expect(screen.getByTestId("probe-me-loaded")).toHaveTextContent("true");
     expect(screen.getByTestId("probe-is-admin")).toHaveTextContent("true");
     expect(screen.getByTestId("probe-role-view")).toHaveTextContent("end-user");
-    expect(screen.getByTestId("probe-principal")).toHaveTextContent("dev-user");
+    expect(screen.getByTestId("probe-list-scope")).toHaveTextContent("none");
+    expect(screen.getByTestId("probe-user")).toHaveTextContent("none");
     expect(screen.getByTestId("eap-role-switch")).toBeInTheDocument();
     expect(screen.getByTestId("nav-eap-my-agents")).toBeInTheDocument();
     expect(screen.queryByTestId("nav-eap-admin-overview")).not.toBeInTheDocument();

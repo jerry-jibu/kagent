@@ -27,7 +27,7 @@ import {
   useEapInstances,
   useEapQuotaLedger,
 } from "../api/hooks";
-import type { AuditRecord, ExecutionRecord, PortalScope, QuotaLedgerEntry } from "../api/types";
+import type { AuditRecord, ExecutionRecord, QuotaLedgerEntry } from "../api/types";
 import { PortalRoleSwitch } from "../components/PortalRoleSwitch";
 import { usePortalContext } from "../portalContext";
 
@@ -46,15 +46,14 @@ function formatCostUsd(microUsd: number): string {
 
 export function ExecutionsPage() {
   const theme = useTheme();
-  const { isAdmin, roleView } = usePortalContext();
-  const scope: PortalScope | undefined = isAdmin && roleView === "admin" ? "tenant" : undefined;
+  const { listScope } = usePortalContext();
   const [auditFilterDraft, setAuditFilterDraft] = useState("");
   const [auditEventFilter, setAuditEventFilter] = useState("");
 
-  const executionsQuery = useEapExecutions(true, scope);
+  const executionsQuery = useEapExecutions(true, listScope);
   const ledgerQuery = useEapQuotaLedger();
   const auditQuery = useEapAudit(auditEventFilter, 50);
-  const instancesQuery = useEapInstances(undefined, true, scope);
+  const instancesQuery = useEapInstances(undefined, true, listScope);
 
   const [usageOpen, setUsageOpen] = useState(false);
   const [usageRuntime, setUsageRuntime] = useState("claude");

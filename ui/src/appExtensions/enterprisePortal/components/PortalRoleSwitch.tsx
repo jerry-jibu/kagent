@@ -32,7 +32,7 @@ export function PortalRoleSwitch() {
   }
 
   function handleChange(next: PortalRoleView) {
-    const pathname = location.pathname.replace(/\/+$/, "") || "/";
+    const pathname = (location.pathname.replace(/\/+$/, "") || "/").toLowerCase();
     setRoleView(next);
     if (next === "admin" && END_USER_PATHS.includes(pathname)) {
       navigate(EAP_PATHS.overview);

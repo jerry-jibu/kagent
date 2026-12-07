@@ -7,7 +7,7 @@ import { PageFrame } from "@/components/Structure/PageFrame";
 import { StatTile } from "@/components/dashboard/StatTile";
 import { buildPath, paths } from "@/router/routes";
 import { useEapOverview, useKagentDiscovery } from "../api/hooks";
-import type { AgentSummary, CapabilityDeclaration, PortalScope } from "../api/types";
+import type { AgentSummary, CapabilityDeclaration } from "../api/types";
 import { PortalRoleSwitch } from "../components/PortalRoleSwitch";
 import { EAP_PATHS } from "../paths";
 import { usePortalContext } from "../portalContext";
@@ -24,9 +24,8 @@ function boolTag(supported: boolean) {
 
 export function OverviewPage() {
   const theme = useTheme();
-  const { workspacesEnabled, webIdeEnabled, isAdmin, roleView } = usePortalContext();
-  const scope: PortalScope | undefined = isAdmin && roleView === "admin" ? "tenant" : undefined;
-  const overviewQuery = useEapOverview(true, scope);
+  const { workspacesEnabled, webIdeEnabled, listScope } = usePortalContext();
+  const overviewQuery = useEapOverview(true, listScope);
   const discoveryQuery = useKagentDiscovery();
 
   const overview = overviewQuery.data;

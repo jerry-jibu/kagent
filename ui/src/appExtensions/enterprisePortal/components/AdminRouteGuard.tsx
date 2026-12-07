@@ -6,6 +6,19 @@ import { PageFrame } from "@/components/Structure/PageFrame";
 import { EAP_PATHS } from "../paths";
 import { usePortalContext } from "../portalContext";
 
+function GuardLoadingFrame({ description }: { description: string }) {
+  return (
+    <PageFrame title="Admin Console" description={description}>
+      <div
+        data-testid="eap-admin-guard-loading"
+        css={{ display: "flex", justifyContent: "center", padding: "48px 0" }}
+      >
+        <Spin />
+      </div>
+    </PageFrame>
+  );
+}
+
 /**
  * Blocks unauthorized rendering (and data fetching) of Admin Console routes.
  * Fails closed while `/eap/api/v1/me` is in flight or returns `is_admin: false` / an error.
@@ -20,16 +33,7 @@ export function AdminRouteGuard({ children }: { children: ReactNode }) {
   }, [isAdmin, meLoaded, setRoleView]);
 
   if (!meLoaded) {
-    return (
-      <PageFrame title="Admin Console" description="Verifying administrator permissions…">
-        <div
-          data-testid="eap-admin-guard-loading"
-          css={{ display: "flex", justifyContent: "center", padding: "48px 0" }}
-        >
-          <Spin />
-        </div>
-      </PageFrame>
-    );
+    return <GuardLoadingFrame description="Verifying administrator permissions…" />;
   }
 
   if (!isAdmin) {
@@ -58,16 +62,7 @@ export function AdminRouteGuard({ children }: { children: ReactNode }) {
   }
 
   if (roleView !== "admin") {
-    return (
-      <PageFrame title="Admin Console" description="Opening Admin Console…">
-        <div
-          data-testid="eap-admin-guard-loading"
-          css={{ display: "flex", justifyContent: "center", padding: "48px 0" }}
-        >
-          <Spin />
-        </div>
-      </PageFrame>
-    );
+    return <GuardLoadingFrame description="Opening Admin Console…" />;
   }
 
   return <>{children}</>;

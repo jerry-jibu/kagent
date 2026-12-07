@@ -1,18 +1,21 @@
 import { createContext, useContext } from "react";
 import type { AuthUser } from "@/auth/types";
-import type { PortalMeResponse } from "./api/types";
+import type { PortalScope } from "./api/types";
 import { getPortalConfig } from "./config";
 import type { PortalConfig } from "./config";
 
 export type PortalRoleView = "end-user" | "admin";
 
+export type PortalMeStatus = "loading" | "ready" | "error" | "mock";
+
 export interface PortalContextValue {
   readonly config: PortalConfig;
   readonly roleView: PortalRoleView;
   readonly setRoleView: (next: PortalRoleView) => void;
-  readonly isAdmin: boolean;
+  readonly meStatus: PortalMeStatus;
   readonly meLoaded: boolean;
-  readonly me: PortalMeResponse | null;
+  readonly isAdmin: boolean;
+  readonly listScope: PortalScope | undefined;
   readonly workspacesEnabled: boolean;
   readonly webIdeEnabled: boolean;
   readonly user: AuthUser | null;
@@ -24,9 +27,10 @@ export const PortalContext = createContext<PortalContextValue>({
   config: DEFAULT_CONFIG,
   roleView: "end-user",
   setRoleView: () => {},
-  isAdmin: false,
+  meStatus: "loading",
   meLoaded: false,
-  me: null,
+  isAdmin: false,
+  listScope: undefined,
   workspacesEnabled: DEFAULT_CONFIG.enableWorkspaces,
   webIdeEnabled: DEFAULT_CONFIG.enableWebIde,
   user: null,

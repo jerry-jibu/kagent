@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { ThemeProvider } from "@emotion/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { SWRConfig } from "swr";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveAppTheme } from "@/appExtensions";
 import {
   MOCK_AGENTFS_HEALTH,
@@ -78,8 +78,13 @@ function renderAdminPortal(entry: string, includeNavSidebar = false) {
 }
 
 describe("enterprisePortal Admin Console (T6.2 & Unified Auth RBAC)", () => {
+  beforeEach(() => {
+    window.environmentVariables = { ENABLE_MOCK_UI: "false" };
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     delete window.environmentVariables;
     window.sessionStorage.clear();
   });
@@ -344,6 +349,7 @@ describe("enterprisePortal Admin Console (T6.2 & Unified Auth RBAC)", () => {
 
   it("uses ?scope=tenant and enforces ADR-015 client-side /data guard in WorkspacesPage when Workspaces feature flag is enabled", async () => {
     window.environmentVariables = {
+      ENABLE_MOCK_UI: "false",
       KAGENT_UI_EXTENSION_ENABLE_WORKSPACES: "true",
     };
 
@@ -524,6 +530,7 @@ describe("enterprisePortal Admin Console (T6.2 & Unified Auth RBAC)", () => {
     "blocks direct navigation to %s route for non-admin users without firing admin API calls",
     async (_label, adminPath, pageTestId) => {
       window.environmentVariables = {
+        ENABLE_MOCK_UI: "false",
         KAGENT_UI_EXTENSION_ENABLE_WORKSPACES: "true",
       };
       window.sessionStorage.setItem("eap.portalRoleView", "admin");
@@ -553,7 +560,57 @@ describe("enterprisePortal Admin Console (T6.2 & Unified Auth RBAC)", () => {
     },
   );
 
+  it("blocks direct navigation to admin routes when is_admin is a non-boolean string 'false'", async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse({
+          tenant_id: "default",
+          principal_id: "sub-string-false",
+          is_admin: "false",
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderAdminPortal(EAP_PATHS.overview, true);
+
+    expect(await screen.findByTestId("eap-admin-guard-blocked")).toBeInTheDocument();
+    expect(screen.queryByTestId("eap-admin-overview-page")).not.toBeInTheDocument();
+    expect(requestedUrls).toEqual(["/eap/api/v1/me"]);
+  });
+
+  it("navigates back to My Agents from mixed-case admin paths like /EAP/overview when switching to End-User", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/eap/api/v1/me")) {
+        return jsonResponse(ADMIN_ME);
+      }
+      if (url.includes("/eap/api/v1/overview")) {
+        return jsonResponse(MOCK_OVERVIEW);
+      }
+      if (url.includes("/eap/api/v1/runtimes/kagent/agents")) {
+        return jsonResponse(MOCK_KAGENT_DISCOVERY);
+      }
+      if (url.includes("/eap/api/v1/instances")) {
+        return jsonResponse(MOCK_INSTANCES);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderAdminPortal("/EAP/overview", true);
+
+    expect(await screen.findByTestId("eap-admin-overview-page")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("End-User"));
+    expect(await screen.findByTestId("eap-my-agents-page")).toBeInTheDocument();
+    expect(screen.queryByTestId("nav-eap-admin-overview")).not.toBeInTheDocument();
+  });
+
   it("blocks direct navigation to admin routes while /eap/api/v1/me is pending and fails closed on error", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     let resolveMe!: (response: Response) => void;
     const pendingMe = new Promise<Response>((resolve) => {
       resolveMe = resolve;
@@ -610,6 +667,7 @@ describe("enterprisePortal Admin Console (T6.2 & Unified Auth RBAC)", () => {
   });
 
   it("triggers startReauthentication and fails closed when /eap/api/v1/me returns 401 on an admin route", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const originalLocation = Object.getOwnPropertyDescriptor(window, "location");
     const replace = vi.fn();
     Object.defineProperty(window, "location", {
@@ -621,7 +679,10 @@ describe("enterprisePortal Admin Console (T6.2 & Unified Auth RBAC)", () => {
         replace,
       },
     });
-    window.environmentVariables = { SSO_REDIRECT_PATH: "/oauth2/start" };
+    window.environmentVariables = {
+      ENABLE_MOCK_UI: "false",
+      SSO_REDIRECT_PATH: "/oauth2/start",
+    };
 
     const requestedUrls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
